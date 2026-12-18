@@ -95,6 +95,13 @@ Les dépôts sont construits par `.github/workflows/release.yml` à chaque tag
 
 Les chiffres marchent aussi en AZERTY (&, é, ", ').
 
+## Fond d'écran
+
+Clic droit sur le bureau → **Wallpaper** : un carrousel avec l'image
+d'advina, 9 paysages intégrés et vos images de `~/Pictures/Wallpapers` ou
+`~/.local/share/advina/wallpapers`. Filtre par couleur, favoris, aléatoire ;
+le fond change en fondu dès qu'on clique.
+
 ## Réglages
 
 `~/.config/advina/config.toml` :
@@ -104,6 +111,7 @@ accent = "peach"      # peach, sky, mint, lilac, rose, butter
 background = "brown"  # brown, slate, forest, plum, wine, graphite
 font = "Outfit"
 clock_24h = true
+wallpaper = "advina"  # ou haze, ember…, ou le chemin d'une image
 ```
 
 ## Ce qui marche / ce qui manque
@@ -115,7 +123,7 @@ popup musique, le menu d'alimentation. Testé en mode imbriqué
 
 Pas encore : le mode matériel (`--tty`) est écrit mais **pas encore testé sur
 une vraie machine** ; l'aperçu Super+A, la capture d'écran, le verrouillage
-intégré, XWayland, le fond d'écran et son sélecteur, l'app Réglages
+intégré, XWayland, l'app Réglages
 graphique, Fichiers, la Boutique, l'écran de connexion, les widgets. Merci
 d'ouvrir une issue si quelque chose casse.
 

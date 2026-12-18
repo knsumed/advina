@@ -1,5 +1,5 @@
 # advina settings. Copy this file to ~/.config/advina/config.toml to change it.
-# Changes apply the next time a panel opens.
+# Colours and wallpaper apply as soon as the file is saved (font: next login).
 
 # peach, sky, mint, lilac, rose or butter
 accent = "peach"
@@ -7,3 +7,7 @@ accent = "peach"
 background = "brown"
 font = "Outfit"
 clock_24h = true
+# advina (the default picture), haze, ember, cocoa, rose, lavender, sage,
+# glacier, sand, crimson, or the path of a picture. Pictures in ~/Pictures/Wallpapers and
+# ~/.local/share/advina/wallpapers show up in the picker (right-click the desktop).
+wallpaper = "advina"

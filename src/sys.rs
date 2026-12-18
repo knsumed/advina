@@ -260,7 +260,7 @@ pub fn toggle_instance(name: &str) -> bool {
 
 /// Close every other popup, so only one is open at a time.
 pub fn close_popups_except(keep: &str) {
-    for name in ["panel", "music", "power", "search"] {
+    for name in ["panel", "music", "power", "search", "wallpapers", "menu"] {
         if name == keep {
             continue;
         }

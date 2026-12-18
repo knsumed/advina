@@ -17,6 +17,7 @@ mod render;
 mod state;
 mod theme;
 mod udev;
+mod wallpaper;
 mod winit;
 
 use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
@@ -65,6 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         udev::init_udev(&mut event_loop, &mut data)?;
     }
 
+    wallpaper::watch_config(&data.state.loop_handle);
     if let Err(e) = ipc::init(&data.state.loop_handle) {
         tracing::warn!("advina-wm socket: {e}");
     }

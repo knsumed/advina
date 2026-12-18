@@ -13,6 +13,7 @@ fontdue = "0.9"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 xcursor = "0.3"
+advina-wallpaper = { path = "../wallpaper" }
 
 [dependencies.smithay]
 version = "0.7"

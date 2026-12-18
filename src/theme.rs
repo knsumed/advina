@@ -18,6 +18,9 @@ pub struct Config {
     /// Font family name, e.g. "Outfit"
     pub font: String,
     pub clock_24h: bool,
+    /// Built-in wallpaper id or picture path.
+    pub wallpaper: String,
+    pub favorite_wallpapers: Vec<String>,
 }
 
 impl Default for Config {
@@ -27,6 +30,8 @@ impl Default for Config {
             background: "brown".into(),
             font: "Outfit".into(),
             clock_24h: true,
+            wallpaper: advina_wallpaper::DEFAULT.into(),
+            favorite_wallpapers: Vec::new(),
         }
     }
 }
@@ -50,6 +55,24 @@ impl Config {
             let _ = std::fs::write(&path, include_str!("../assets/config.toml"));
         }
         crate::sys::spawn("xdg-open", &[&path.to_string_lossy()]);
+    }
+
+    /// Change one setting in the file, keeping the user's comments and
+    /// layout, then tell the compositor to apply it.
+    pub fn set(key: &str, value: impl Into<toml_edit::Value>) {
+        let path = Self::path();
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|_| include_str!("../assets/config.toml").to_string());
+        let mut doc: toml_edit::DocumentMut = text.parse().unwrap_or_default();
+        doc[key] = toml_edit::value(value);
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        // Write then rename, so nobody reads a half-written file.
+        let tmp = path.with_extension("toml.tmp");
+        if std::fs::write(&tmp, doc.to_string()).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+        crate::sys::wm("reload");
     }
 
     pub fn load() -> Self {

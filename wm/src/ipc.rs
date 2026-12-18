@@ -5,6 +5,7 @@
 //!   workspace <n>   -> switch to workspace n (starting at 1)
 //!   close           -> close the focused window
 //!   quit            -> log out
+//!   reload          -> re-read config.toml (colours, font, wallpaper)
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
@@ -60,6 +61,10 @@ pub fn handle_command(wm: &mut Wm, cmd: &str) -> String {
         },
         Some("quit") => {
             wm.run(Action::Quit);
+            "ok\n".into()
+        }
+        Some("reload") => {
+            wm.reload_config();
             "ok\n".into()
         }
         Some("close") => {

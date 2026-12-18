@@ -100,13 +100,19 @@ fn digit(raw: u32) -> Option<usize> {
 
 pub fn spawn(argv: &[String], wayland_display: &std::ffi::OsStr) {
     let Some((cmd, args)) = argv.split_first() else { return };
-    let _ = std::process::Command::new(cmd)
+    let child = std::process::Command::new(cmd)
         .args(args)
         .env("WAYLAND_DISPLAY", wayland_display)
         .env("XDG_CURRENT_DESKTOP", "advina")
         .env("XDG_SESSION_TYPE", "wayland")
         .stdin(std::process::Stdio::null())
         .spawn();
+    // Collect the exit status, so finished programs don't linger as zombies.
+    if let Ok(mut child) = child {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
 }
 
 impl Wm {

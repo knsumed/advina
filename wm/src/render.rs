@@ -125,5 +125,17 @@ where
 
     push_layer(&mut out, renderer, Layer::Bottom);
     push_layer(&mut out, renderer, Layer::Background);
+
+    // The desktop picture, under everything.
+    wm.wallpapers.ensure(output, &wm.theme.wallpaper);
+    let (walls, fading) = wm.wallpapers.layers(output);
+    for (buffer, alpha) in walls {
+        if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, (0.0, 0.0), &buffer, Some(alpha), None, None, Kind::Unspecified) {
+            out.push(WmElement::Memory(e));
+        }
+    }
+    if fading {
+        ANIMATING.with(|a| a.set(true));
+    }
     out
 }

@@ -8,11 +8,17 @@ struct Config {
     accent: String,
     background: String,
     font: String,
+    wallpaper: String,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { accent: "peach".into(), background: "brown".into(), font: "Outfit".into() }
+        Config {
+            accent: "peach".into(),
+            background: "brown".into(),
+            font: "Outfit".into(),
+            wallpaper: advina_wallpaper::DEFAULT.into(),
+        }
     }
 }
 
@@ -31,6 +37,10 @@ pub struct Theme {
     pub text: Rgba,
     pub muted: Rgba,
     pub font: String,
+    /// Built-in wallpaper id or picture path.
+    pub wallpaper: String,
+    /// Bumped on every reload, so cached decorations get redrawn.
+    pub generation: u64,
 }
 
 fn hex(s: &str) -> Rgba {
@@ -60,13 +70,18 @@ fn surfaces(name: &str) -> [&'static str; 4] {
     }
 }
 
+/// ~/.config/advina/config.toml
+pub fn config_path() -> std::path::PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
+        .unwrap_or_default()
+        .join("advina/config.toml")
+}
+
 impl Theme {
     pub fn load() -> Theme {
-        let path = std::env::var_os("XDG_CONFIG_HOME")
-            .map(std::path::PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
-            .unwrap_or_default()
-            .join("advina/config.toml");
+        let path = config_path();
         let cfg: Config = std::fs::read_to_string(path).ok().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default();
         let s = surfaces(&cfg.background);
         Theme {
@@ -77,6 +92,8 @@ impl Theme {
             text: hex("#F3EAE4"),
             muted: hex("#B3A398"),
             font: cfg.font,
+            wallpaper: cfg.wallpaper,
+            generation: 0,
         }
     }
 

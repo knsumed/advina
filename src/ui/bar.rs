@@ -37,6 +37,9 @@ impl Bar {
     }
 
     fn refresh(&mut self) {
+        // Colours follow the settings file without a restart.
+        self.cfg = Config::load();
+        self.p = Palette::from_config(&self.cfg);
         let now = chrono::Local::now();
         self.time = if self.cfg.clock_24h { now.format("%H:%M").to_string() } else { now.format("%-I:%M %p").to_string() };
         self.battery = sys::battery();

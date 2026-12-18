@@ -6,6 +6,8 @@
 //!   advina search   app search (Super key)
 //!   advina music    music player
 //!   advina power    sleep / restart / shut down
+//!   advina wallpapers wallpaper picker
+//!   advina menu X Y  desktop right-click menu
 //!   advina settings open the settings file
 
 mod apps;
@@ -14,12 +16,12 @@ mod theme;
 mod ui;
 
 fn usage() {
-    eprintln!("usage: advina <bar|panel|search|music|power|settings>");
+    eprintln!("usage: advina <bar|panel|search|music|power|wallpapers|menu|settings>");
 }
 
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "bar".into());
-    let popup = matches!(cmd.as_str(), "panel" | "search" | "music" | "power");
+    let popup = matches!(cmd.as_str(), "panel" | "search" | "music" | "power" | "wallpapers" | "menu");
     if popup {
         // Pressing the same button again closes the popup.
         if sys::toggle_instance(&cmd) {
@@ -33,6 +35,11 @@ fn main() {
         "search" => ui::search::run(),
         "music" => ui::music::run(),
         "power" => ui::power::run(),
+        "wallpapers" => ui::wallpapers::run(),
+        "menu" => {
+            let arg = |n: usize| std::env::args().nth(n).and_then(|v| v.parse::<f32>().ok()).unwrap_or(40.0);
+            ui::menu::run(arg(2), arg(3))
+        }
         "settings" => {
             theme::Config::open_in_editor();
             Ok(())

@@ -121,7 +121,7 @@ pub fn hit(pos: Point<f64, Logical>, width: i32, height: i32, titlebar: bool) ->
 /// Cached title bar picture for one window.
 #[derive(Default)]
 pub struct DecoCache {
-    key: Option<(i32, String, bool, Option<Button>)>,
+    key: Option<(i32, String, bool, Option<Button>, u64)>,
     pub buffer: Option<MemoryRenderBuffer>,
 }
 
@@ -136,7 +136,7 @@ pub fn titlebar_buffer(window: &Window, focused: bool, hover: Option<Button>, th
     let title = title_of(window);
     let cache = window.user_data().get_or_insert(DecoState::default);
     let mut cache = cache.borrow_mut();
-    let key = (width, title.clone(), focused, hover);
+    let key = (width, title.clone(), focused, hover, theme.generation);
     if cache.key.as_ref() != Some(&key) {
         let pixels = paint(width, &title, focused, hover, theme, font);
         cache.buffer = Some(MemoryRenderBuffer::from_slice(&pixels, Fourcc::Abgr8888, (width, TITLE_H), 1, Transform::Normal, None));

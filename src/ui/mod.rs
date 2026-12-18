@@ -2,10 +2,12 @@
 //! widget styles.
 
 pub mod bar;
+pub mod menu;
 pub mod music;
 pub mod panel;
 pub mod power;
 pub mod search;
+pub mod wallpapers;
 
 use crate::theme::Palette;
 use iced::widget::canvas::{self, Frame, Geometry, Path};

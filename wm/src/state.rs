@@ -66,6 +66,8 @@ pub struct Wm {
     pub font: Option<fontdue::Font>,
     /// Title-bar button under the pointer.
     pub hover: Option<(Window, crate::deco::Button)>,
+    /// The desktop picture of each screen.
+    pub wallpapers: crate::wallpaper::Wallpapers,
 
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
@@ -126,6 +128,7 @@ impl Wm {
             theme,
             font,
             hover: None,
+            wallpapers: crate::wallpaper::Wallpapers::new(&event_loop.handle()),
             socket_name,
             compositor_state,
             xdg_shell_state,

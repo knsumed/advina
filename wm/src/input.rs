@@ -162,6 +162,13 @@ impl Wm {
                 }
             } else if self.surface_under(pos).is_none() {
                 self.focus_window(None);
+                // Right click on the bare desktop: the desktop menu.
+                if button == BTN_RIGHT {
+                    let origin = self.space.output_under(pos).next().and_then(|o| self.space.output_geometry(o)).map(|g| g.loc.to_f64()).unwrap_or_default();
+                    let at = pos - origin;
+                    let argv = vec!["advina".into(), "menu".into(), (at.x as i32).to_string(), (at.y as i32).to_string()];
+                    crate::actions::spawn(&argv, &self.socket_name);
+                }
             }
         }
         pointer.button(self, &ButtonEvent { button, state, serial, time });

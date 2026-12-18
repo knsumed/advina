@@ -33,6 +33,7 @@ install:
 	sed 's|^Exec=.*|Exec=$(PREFIX)/bin/advina-session|' assets/advina.desktop >$(DESTDIR)$(SESSIONDIR)/advina.desktop
 	chmod 644 $(DESTDIR)$(SESSIONDIR)/advina.desktop
 	install -Dm644 assets/config.toml $(DESTDIR)$(PREFIX)/share/advina/config.toml
+	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/advina/wallpapers assets/wallpapers/*
 	install -Dm644 README.md $(DESTDIR)$(PREFIX)/share/doc/advina/README.md
 	install -Dm644 LICENSE $(DESTDIR)$(PREFIX)/share/licenses/advina/LICENSE
 	if [ -s $(FONT) ]; then install -Dm644 $(FONT) $(DESTDIR)$(PREFIX)/share/fonts/advina/Outfit.ttf; fi
