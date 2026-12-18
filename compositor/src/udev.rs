@@ -61,7 +61,36 @@ type UdevRenderer<'a> = MultiRenderer<'a, 'a, GbmGlesBackend<GlesRenderer, DrmDe
 
 type Out = DrmOutput<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, Option<OutputPresentationFeedback>, DrmDeviceFd>;
 
-const FORMATS: &[Fourcc] = &[Fourcc::Abgr8888, Fourcc::Argb8888];
+/// Screen buffer formats, best first. The opaque ones come first: every
+/// Intel, AMD and NVIDIA display engine can show them, while some older ones
+/// cannot show the formats with alpha on the main plane.
+const FORMATS: &[Fourcc] = &[Fourcc::Xrgb8888, Fourcc::Xbgr8888, Fourcc::Argb8888, Fourcc::Abgr8888];
+
+/// Why there is no picture, in words a person can act on.
+fn gpu_hint() -> String {
+    let read = |p: &str| std::fs::read_to_string(p).map(|s| s.trim().to_string()).ok();
+    if read("/sys/module/nvidia/version").is_some() {
+        if read("/sys/module/nvidia_drm/parameters/modeset").as_deref() == Some("N") {
+            return "the NVIDIA driver runs without modesetting: add nvidia-drm.modeset=1 to the kernel parameters, then restart".into();
+        }
+        if let Some(v) = read("/sys/module/nvidia/version") {
+            let major: u32 = v.split('.').next().and_then(|m| m.parse().ok()).unwrap_or(0);
+            if major > 0 && major < 495 {
+                return format!("the NVIDIA driver {v} is too old for Wayland: version 495 or newer is needed (535 or newer recommended)");
+            }
+        }
+    }
+    if !std::path::Path::new("/dev/dri").exists() {
+        return "no /dev/dri: the graphics driver is not loaded (on a virtual machine, turn on 3D acceleration or use virtio-gpu)".into();
+    }
+    "check that the graphics driver is installed (mesa for Intel and AMD, the proprietary driver 535+ or nouveau for NVIDIA)".into()
+}
+
+/// ADVINA_NO_MODIFIERS=1 makes buffers use the plain layout, for drivers
+/// whose tiled buffers show garbage or a black screen.
+fn modifiers_off() -> bool {
+    std::env::var("ADVINA_NO_MODIFIERS").is_ok_and(|v| v == "1")
+}
 
 pub struct UdevData {
     pub session: LibSeatSession,
@@ -75,8 +104,10 @@ struct Device {
     manager: DrmOutputManager<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, Option<OutputPresentationFeedback>, DrmDeviceFd>,
     render_node: Option<DrmNode>,
     screens: HashMap<crtc::Handle, Screen>,
-    /// Connectors we already set up, with their crtc.
+    /// Lit connectors, with their crtc.
     connected: HashMap<connector::Handle, crtc::Handle>,
+    /// Every plugged-in connector, lit or not.
+    known: HashMap<connector::Handle, connector::Info>,
 }
 
 struct Screen {
@@ -85,6 +116,7 @@ struct Screen {
     global: GlobalId,
     /// A frame was queued and its vblank has not come yet.
     pending: bool,
+    mode: smithay::reexports::drm::control::Mode,
 }
 
 // ---------- dmabuf (GPU buffers from apps)
@@ -117,7 +149,7 @@ pub fn init_udev(event_loop: &mut EventLoop<'static, CalloopData>, data: &mut Ca
                 .and_then(|p| DrmNode::from_path(p).ok()?.node_with_type(NodeType::Render)?.ok())
         })
         .or_else(|| all_gpus(&seat).ok()?.into_iter().find_map(|p| DrmNode::from_path(p).ok()))
-        .ok_or("no GPU found")?;
+        .ok_or_else(|| format!("no GPU found: {}", gpu_hint()))?;
     info!("using {primary_gpu} as the main GPU");
 
     let gpus = GpuManager::new(GbmGlesBackend::default())?;
@@ -133,7 +165,7 @@ pub fn init_udev(event_loop: &mut EventLoop<'static, CalloopData>, data: &mut Ca
         }
     }
     if data.udev.as_ref().unwrap().devices.is_empty() {
-        return Err("no usable screen".into());
+        return Err(format!("no usable screen: {}", gpu_hint()).into());
     }
     event_loop.handle().insert_source(udev_backend, |event, _, data| match event {
         UdevEvent::Added { device_id, path } => {
@@ -209,6 +241,11 @@ pub fn init_udev(event_loop: &mut EventLoop<'static, CalloopData>, data: &mut Ca
                     }
                 }
             }
+            // Screens may have been plugged or unplugged meanwhile.
+            let nodes: Vec<DrmNode> = data.udev.as_ref().map(|u| u.devices.keys().copied().collect()).unwrap_or_default();
+            for node in nodes {
+                scan_connectors(data, node);
+            }
             data.state.redraw();
             render_all(data);
         }
@@ -258,11 +295,11 @@ fn device_added(data: &mut CalloopData, node: DrmNode, path: &Path) -> Result<()
         .egl_context()
         .dmabuf_render_formats()
         .iter()
-        .filter(|f| render_node.is_some() || f.modifier == Modifier::Linear)
+        .filter(|f| if render_node.is_none() || modifiers_off() { f.modifier == Modifier::Linear || f.modifier == Modifier::Invalid } else { true })
         .copied()
         .collect::<FormatSet>();
     let manager = DrmOutputManager::new(drm, allocator, exporter, Some(gbm), FORMATS.iter().copied(), render_formats);
-    udev.devices.insert(node, Device { manager, render_node, screens: HashMap::new(), connected: HashMap::new() });
+    udev.devices.insert(node, Device { manager, render_node, screens: HashMap::new(), connected: HashMap::new(), known: HashMap::new() });
     scan_connectors(data, node);
     Ok(())
 }
@@ -271,14 +308,61 @@ fn device_removed(data: &mut CalloopData, node: DrmNode) {
     let Some(udev) = data.udev.as_mut() else { return };
     if let Some(device) = udev.devices.remove(&node) {
         for (_, s) in device.screens {
-            data.state.space.unmap_output(&s.output);
+            data.state.screen_going(&s.output);
             data.state.display_handle.remove_global::<Wm>(s.global);
         }
+        let names: Vec<String> = device.known.values().map(connector_name).collect();
+        data.state.screens.retain(|k| !names.contains(&k.name));
         if let Some(rn) = device.render_node {
             udev.gpus.as_mut().remove_node(&rn);
         }
     }
-    data.state.redraw();
+    data.state.arrange_screens();
+}
+
+fn connector_name(info: &connector::Info) -> String {
+    format!("{}-{}", info.interface().as_str(), info.interface_id())
+}
+
+/// The modes a screen offers (no interlaced ones, no duplicates), with the
+/// DRM mode behind each.
+fn modes_of(info: &connector::Info) -> Vec<(crate::displays::ModeInfo, smithay::reexports::drm::control::Mode)> {
+    use smithay::reexports::drm::control::ModeFlags;
+    let mut out: Vec<(crate::displays::ModeInfo, _)> = Vec::new();
+    for m in info.modes() {
+        if m.flags().contains(ModeFlags::INTERLACE) {
+            continue;
+        }
+        let (w, h) = m.size();
+        let mi = crate::displays::ModeInfo {
+            width: w as u32,
+            height: h as u32,
+            refresh: WlMode::from(*m).refresh as u32,
+            preferred: m.mode_type().contains(ModeTypeFlags::PREFERRED),
+        };
+        match out.iter_mut().find(|(o, _)| o.width == mi.width && o.height == mi.height && o.refresh == mi.refresh) {
+            Some(o) => o.0.preferred |= mi.preferred,
+            None => out.push((mi, *m)),
+        }
+    }
+    // Biggest first, then fastest.
+    out.sort_by(|(a, _), (b, _)| (b.width * b.height, b.refresh).cmp(&(a.width * a.height, a.refresh)));
+    out
+}
+
+/// The screen's EDID id (maker, model, serial), or "" without EDID.
+fn edid_id(drm: &DrmDevice, handle: connector::Handle) -> String {
+    let Ok(props) = drm.get_properties(handle) else { return String::new() };
+    let (ids, values) = props.as_props_and_values();
+    for (id, value) in ids.iter().zip(values) {
+        let Ok(info) = drm.get_property(*id) else { continue };
+        if info.name().to_str() == Ok("EDID") && *value != 0 {
+            if let Ok(blob) = drm.get_property_blob(*value) {
+                return crate::displays::edid_id(&blob).unwrap_or_default();
+            }
+        }
+    }
+    String::new()
 }
 
 /// Find plugged and unplugged screens.
@@ -288,76 +372,111 @@ fn scan_connectors(data: &mut CalloopData, node: DrmNode) {
     let drm = device.manager.device();
     let Ok(res) = drm.resource_handles() else { return };
     let infos: Vec<connector::Info> = res.connectors().iter().filter_map(|c| drm.get_connector(*c, true).ok()).collect();
+    let connected = |h: &connector::Handle| infos.iter().any(|i| i.handle() == *h && i.state() == connector::State::Connected);
 
     // Unplugged.
-    let gone: Vec<connector::Handle> = device
-        .connected
-        .keys()
-        .filter(|h| infos.iter().find(|i| i.handle() == **h).map(|i| i.state() != connector::State::Connected).unwrap_or(true))
-        .copied()
-        .collect();
+    let gone: Vec<connector::Handle> = device.known.keys().filter(|h| !connected(h)).copied().collect();
     for h in gone {
-        if let Some(crtc) = device.connected.remove(&h) {
-            if let Some(s) = device.screens.remove(&crtc) {
-                data.state.space.unmap_output(&s.output);
-                data.state.display_handle.remove_global::<Wm>(s.global);
+        turn_off(data, node, h);
+        let udev = data.udev.as_mut().unwrap();
+        let device = udev.devices.get_mut(&node).unwrap();
+        if let Some(info) = device.known.remove(&h) {
+            let name = connector_name(&info);
+            info!("screen {name} unplugged");
+            data.state.screens.retain(|k| k.name != name);
+        }
+    }
+
+    // Plugged.
+    let udev = data.udev.as_mut().unwrap();
+    let device = udev.devices.get_mut(&node).unwrap();
+    for info in infos {
+        if info.state() != connector::State::Connected || device.known.contains_key(&info.handle()) {
+            continue;
+        }
+        let name = connector_name(&info);
+        let id = edid_id(device.manager.device(), info.handle());
+        let (mm_w, mm_h) = info.size().unwrap_or((0, 0));
+        info!("screen {name} plugged in: {}", if id.is_empty() { "no EDID" } else { &id });
+        data.state.screens.retain(|k| k.name != name);
+        data.state.screens.push(crate::displays::Known {
+            name,
+            id,
+            width_mm: mm_w,
+            height_mm: mm_h,
+            modes: modes_of(&info).into_iter().map(|(m, _)| m).collect(),
+            can_change_mode: true,
+            output: None,
+        });
+        device.known.insert(info.handle(), info);
+    }
+    apply_displays(data);
+}
+
+/// Turn screens on or off and set their modes as displays.toml says, then
+/// lay them out. At least one screen always stays on.
+pub fn apply_displays(data: &mut CalloopData) {
+    let Some(udev) = data.udev.as_ref() else { return };
+    let wanted_on = |k: &crate::displays::Known| data.state.display_config(k).enabled;
+    let mut on: Vec<String> = data.state.screens.iter().filter(|k| wanted_on(k)).map(|k| k.name.clone()).collect();
+    if on.is_empty() {
+        // Never leave the computer without a screen: keep the built-in one.
+        let mut names: Vec<&crate::displays::Known> = data.state.screens.iter().collect();
+        names.sort_by_key(|k| (!k.name.starts_with("eDP"), k.name.clone()));
+        on.extend(names.first().map(|k| k.name.clone()));
+    }
+    let nodes: Vec<DrmNode> = udev.devices.keys().copied().collect();
+    for node in &nodes {
+        let handles: Vec<connector::Handle> = data.udev.as_ref().unwrap().devices[node].known.keys().copied().collect();
+        // Off first, so their crtcs are free for the others.
+        for h in &handles {
+            let name = connector_name(&data.udev.as_ref().unwrap().devices[node].known[h]);
+            if !on.contains(&name) {
+                turn_off(data, *node, *h);
+            }
+        }
+        for h in &handles {
+            let name = connector_name(&data.udev.as_ref().unwrap().devices[node].known[h]);
+            if on.contains(&name) {
+                turn_on(data, *node, *h);
             }
         }
     }
-
-    // Plugged: pick a free crtc for each new screen, then light them up.
-    let mut to_connect = Vec::new();
-    for info in infos {
-        if info.state() != connector::State::Connected || device.connected.contains_key(&info.handle()) {
-            continue;
-        }
-        let used: Vec<crtc::Handle> = device.connected.values().copied().collect();
-        let crtc = info
-            .encoders()
-            .iter()
-            .filter_map(|e| drm.get_encoder(*e).ok())
-            .flat_map(|enc| res.filter_crtcs(enc.possible_crtcs()))
-            .find(|c| !used.contains(c) && !to_connect.iter().any(|(_, t)| t == c));
-        if let Some(crtc) = crtc {
-            to_connect.push((info, crtc));
-        }
-    }
-    for (info, crtc) in &to_connect {
-        device.connected.insert(info.handle(), *crtc);
-    }
-    for (info, crtc) in to_connect {
-        connector_connected(data, node, info, crtc);
-    }
-    arrange_outputs(&mut data.state);
-    data.state.redraw();
+    data.state.arrange_screens();
 }
 
-fn connector_connected(data: &mut CalloopData, node: DrmNode, info: connector::Info, crtc: crtc::Handle) {
+fn turn_off(data: &mut CalloopData, node: DrmNode, handle: connector::Handle) {
+    let Some(device) = data.udev.as_mut().and_then(|u| u.devices.get_mut(&node)) else { return };
+    let Some(crtc) = device.connected.remove(&handle) else { return };
+    let Some(screen) = device.screens.remove(&crtc) else { return };
+    let name = screen.output.name();
+    info!("screen {name} off");
+    data.state.screen_going(&screen.output);
+    if let Err(e) = screen.drm_output.with_compositor(|c| c.clear()) {
+        warn!("turning {name} off: {e}");
+    }
+    data.state.display_handle.remove_global::<Wm>(screen.global);
+    for k in data.state.screens.iter_mut().filter(|k| k.name == name) {
+        k.output = None;
+    }
+}
+
+/// Light a screen up, or switch it to the wanted mode if already on.
+fn turn_on(data: &mut CalloopData, node: DrmNode, handle: connector::Handle) {
     let udev = data.udev.as_mut().unwrap();
     let primary = udev.primary_gpu;
     let device = udev.devices.get_mut(&node).unwrap();
-    let Some(&mode) = info
-        .modes()
-        .iter()
-        .find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED))
-        .or_else(|| info.modes().first())
-    else {
+    let info = device.known[&handle].clone();
+    let name = connector_name(&info);
+    let modes = modes_of(&info);
+    let Some(known) = data.state.screens.iter().find(|k| k.name == name).cloned() else { return };
+    let cfg = data.state.display_config(&known);
+    let infos: Vec<_> = modes.iter().map(|(m, _)| *m).collect();
+    let Some(index) = crate::displays::pick_mode(&infos, &cfg.mode) else {
+        warn!("screen {name} has no mode");
         return;
     };
-    let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
-    let (mm_w, mm_h) = info.size().unwrap_or((0, 0));
-    let output = Output::new(
-        name.clone(),
-        PhysicalProperties { size: (mm_w as i32, mm_h as i32).into(), subpixel: Subpixel::Unknown, make: "advina".into(), model: name.clone() },
-    );
-    let global = output.create_global::<Wm>(&data.state.display_handle);
-    let wl_mode = WlMode::from(mode);
-    output.set_preferred(wl_mode);
-    let scale = match data.state.theme.scale {
-        s if s > 0.0 => smithay::output::Scale::Fractional(s),
-        _ => smithay::output::Scale::Integer(guess_scale(&info, mode.size())),
-    };
-    output.change_current_state(Some(wl_mode), Some(Transform::Normal), Some(scale), None);
+    let mode = modes[index].1;
 
     let mut renderer = match udev.gpus.single_renderer(&device.render_node.unwrap_or(primary)) {
         Ok(r) => r,
@@ -366,11 +485,62 @@ fn connector_connected(data: &mut CalloopData, node: DrmNode, info: connector::I
             return;
         }
     };
+
+    // Already on: only the mode may change.
+    if let Some(crtc) = device.connected.get(&handle).copied() {
+        let Some(screen) = device.screens.get_mut(&crtc) else { return };
+        if screen.mode == mode {
+            return;
+        }
+        match screen.drm_output.use_mode::<_, WmElement<UdevRenderer<'_>>>(mode, &mut renderer, &DrmOutputRenderElements::default()) {
+            Ok(()) => {
+                info!("screen {name}: {}x{}@{}", mode.size().0, mode.size().1, mode.vrefresh());
+                screen.mode = mode;
+                let wl_mode = WlMode::from(mode);
+                screen.output.change_current_state(Some(wl_mode), None, None, None);
+                screen.pending = false;
+            }
+            Err(e) => warn!("screen {name} cannot use {}x{}: {e}", mode.size().0, mode.size().1),
+        }
+        return;
+    }
+
+    // A free crtc this connector can use.
+    let drm = device.manager.device();
+    let Ok(res) = drm.resource_handles() else { return };
+    let used: Vec<crtc::Handle> = device.connected.values().copied().collect();
+    let Some(crtc) = info
+        .encoders()
+        .iter()
+        .filter_map(|e| drm.get_encoder(*e).ok())
+        .flat_map(|enc| res.filter_crtcs(enc.possible_crtcs()))
+        .find(|c| !used.contains(c))
+    else {
+        warn!("no free display controller for {name} (too many screens on this GPU)");
+        return;
+    };
+
+    let output = Output::new(
+        name.clone(),
+        PhysicalProperties {
+            size: (known.width_mm as i32, known.height_mm as i32).into(),
+            subpixel: Subpixel::Unknown,
+            make: known.id.split_whitespace().next().unwrap_or("advina").into(),
+            model: crate::displays::label(&name, &known.id),
+        },
+    );
+    let global = output.create_global::<Wm>(&data.state.display_handle);
+    let wl_mode = WlMode::from(mode);
+    if let Some((preferred, _)) = modes.iter().find(|(m, _)| m.preferred) {
+        output.set_preferred(WlMode { size: (preferred.width as i32, preferred.height as i32).into(), refresh: preferred.refresh as i32 });
+    }
+    output.change_current_state(Some(wl_mode), Some(Transform::Normal), None, None);
+
     let planes = device.manager.device().planes(&crtc).ok();
     let drm_output = match device.manager.initialize_output::<_, WmElement<UdevRenderer<'_>>>(
         crtc,
         mode,
-        &[info.handle()],
+        &[handle],
         &output,
         planes,
         &mut renderer,
@@ -378,38 +548,21 @@ fn connector_connected(data: &mut CalloopData, node: DrmNode, info: connector::I
     ) {
         Ok(o) => o,
         Err(e) => {
-            warn!("cannot light up {name}: {e}");
+            warn!("cannot light up {name}: {e} (if the screen stays black, try ADVINA_NO_MODIFIERS=1)");
+            data.state.display_handle.remove_global::<Wm>(global);
             return;
         }
     };
-    info!("screen {name}: {}x{}", mode.size().0, mode.size().1);
-    device.screens.insert(crtc, Screen { output: output.clone(), drm_output, global, pending: false });
-    // Put it to the right of the others.
-    let x: i32 = data.state.space.outputs().filter_map(|o| data.state.space.output_geometry(o)).map(|g| g.size.w).sum();
+    info!("screen {name} on: {}x{}@{}", mode.size().0, mode.size().1, mode.vrefresh());
+    device.connected.insert(handle, crtc);
+    device.screens.insert(crtc, Screen { output: output.clone(), drm_output, global, pending: false, mode });
+    // Placed by arrange_screens; mapped right away so it is never orphaned.
+    let x: i32 = data.state.space.outputs().filter_map(|o| data.state.space.output_geometry(o)).map(|g| g.loc.x + g.size.w).max().unwrap_or(0);
     data.state.space.map_output(&output, (x, 0));
-}
-
-/// Scale 2 for very dense laptop screens, otherwise 1.
-fn guess_scale(info: &connector::Info, size: (u16, u16)) -> i32 {
-    let Some((mm_w, _)) = info.size() else { return 1 };
-    if mm_w == 0 {
-        return 1;
+    for k in data.state.screens.iter_mut().filter(|k| k.name == name) {
+        k.output = Some(output.clone());
     }
-    let dpi = size.0 as f32 / (mm_w as f32 / 25.4);
-    if dpi > 190.0 && size.0 >= 2560 {
-        2
-    } else {
-        1
-    }
-}
-
-fn arrange_outputs(wm: &mut Wm) {
-    let mut x = 0;
-    for o in wm.space.outputs().cloned().collect::<Vec<_>>() {
-        wm.space.map_output(&o, (x, 0));
-        layer_map_for_output(&o).arrange();
-        x += wm.space.output_geometry(&o).map(|g| g.size.w).unwrap_or(0);
-    }
+    layer_map_for_output(&output).arrange();
 }
 
 // ---------- drawing

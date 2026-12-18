@@ -43,6 +43,16 @@ pub fn init_winit(
     output.set_preferred(mode);
 
     state.space.map_output(&output, (0, 0));
+    state.screens.push(crate::displays::Known {
+        name: "winit".into(),
+        id: String::new(),
+        width_mm: 0,
+        height_mm: 0,
+        modes: vec![window_mode(mode)],
+        can_change_mode: false,
+        output: Some(output.clone()),
+    });
+    state.arrange_screens();
 
     let mut damage_tracker = OutputDamageTracker::from_output(&output);
 
@@ -61,6 +71,10 @@ pub fn init_winit(
                     None,
                     None,
                 );
+                for k in state.screens.iter_mut().filter(|k| k.name == "winit") {
+                    k.modes = vec![window_mode(Mode { size, refresh: 60_000 })];
+                }
+                state.arrange_screens();
                 layer_map_for_output(&output).arrange();
             }
             WinitEvent::Input(event) => {
@@ -108,4 +122,9 @@ pub fn init_winit(
     })?;
 
     Ok(())
+}
+
+/// The nested window's one "mode": its size.
+fn window_mode(mode: Mode) -> crate::displays::ModeInfo {
+    crate::displays::ModeInfo { width: mode.size.w as u32, height: mode.size.h as u32, refresh: mode.refresh as u32, preferred: true }
 }

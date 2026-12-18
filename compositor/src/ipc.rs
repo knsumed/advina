@@ -5,7 +5,8 @@
 //!   workspace <n>   -> switch to workspace n (starting at 1)
 //!   close           -> close the focused window
 //!   quit            -> log out
-//!   reload          -> re-read config.toml (colours, font, wallpaper)
+//!   reload          -> re-read config.toml and displays.toml
+//!   outputs         -> the screens, as one line of JSON (see displays.rs)
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
@@ -67,6 +68,7 @@ pub fn handle_command(wm: &mut Wm, cmd: &str) -> String {
             wm.reload_config();
             "ok\n".into()
         }
+        Some("outputs") => serde_json::to_string(&wm.outputs_info()).unwrap_or_default() + "\n",
         Some("close") => {
             wm.run(Action::Close);
             "ok\n".into()

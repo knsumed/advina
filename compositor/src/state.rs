@@ -74,6 +74,14 @@ pub struct Wm {
     /// The screen is locked: only the lock screen is shown and gets input.
     pub locked: bool,
     pub lock_surfaces: Vec<(Output, smithay::wayland::session_lock::LockSurface)>,
+    /// Every plugged-in screen, lit or not.
+    pub screens: Vec<crate::displays::Known>,
+    /// displays.toml
+    pub display_config: Vec<crate::displays::DisplayConfig>,
+    /// displays.toml changed: the backend applies it after this batch of events.
+    pub displays_dirty: bool,
+    /// Where the bar, new windows and the lock screen go first.
+    pub primary_output: Option<Output>,
     /// Mice and touchpads (hardware mode), re-configured when settings change.
     pub input_devices: Vec<smithay::reexports::input::Device>,
 
@@ -143,6 +151,10 @@ impl Wm {
             hover: None,
             wallpapers: crate::wallpaper::Wallpapers::new(&event_loop.handle()),
             input_devices: Vec::new(),
+            screens: Vec::new(),
+            display_config: crate::displays::load(),
+            displays_dirty: false,
+            primary_output: None,
             session_lock_state,
             locked: false,
             lock_surfaces: Vec::new(),
@@ -186,8 +198,9 @@ impl Wm {
         socket_name
     }
 
+    /// The main screen.
     pub fn output(&self) -> Option<Output> {
-        self.space.outputs().next().cloned()
+        self.primary_output.clone().filter(|o| self.space.outputs().any(|m| m == o)).or_else(|| self.space.outputs().next().cloned())
     }
 
     /// The part of the screen windows may use (screen minus the bar).

@@ -10,4 +10,12 @@ export ELECTRON_OZONE_PLATFORM_HINT=auto
 if command -v gsettings >/dev/null 2>&1; then
     gsettings set org.gnome.desktop.wm.preferences button-layout 'close,minimize,maximize:' 2>/dev/null
 fi
+# Your own variables (one NAME=value per line), e.g. ADVINA_DRM_DEVICE or
+# ADVINA_NO_MODIFIERS=1 for a graphics driver that needs it.
+ENV_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/advina/environment"
+if [ -r "$ENV_FILE" ]; then
+    set -a
+    . "$ENV_FILE"
+    set +a
+fi
 exec advina-compositor

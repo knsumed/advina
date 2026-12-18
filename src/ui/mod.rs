@@ -7,6 +7,7 @@ pub mod menu;
 pub mod music;
 pub mod panel;
 pub mod power;
+pub mod screens;
 pub mod search;
 pub mod settings;
 pub mod welcome;

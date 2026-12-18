@@ -17,7 +17,9 @@ use iced_layershell::to_layer_message;
 use std::path::PathBuf;
 
 const NAME: &str = "welcome";
-const STEPS: usize = 6;
+const STEPS: usize = 7;
+/// The screens step comes right after the greeting, like KDE's first start.
+const SCREENS_STEP: usize = 1;
 
 /// Written when the welcome has been completed.
 fn done_marker() -> PathBuf {
@@ -30,6 +32,7 @@ struct Welcome {
     p: Palette,
     thumbs: Vec<(String, String, image::Handle)>,
     opacity: u8,
+    screens: super::screens::Screens,
 }
 
 #[to_layer_message]
@@ -40,6 +43,7 @@ enum Msg {
     Finish,
     Set(&'static str, Val),
     Opacity(u8),
+    Screens(super::screens::DMsg),
     Key(iced::keyboard::Event),
 }
 
@@ -54,7 +58,7 @@ impl Welcome {
                 Some((w.id, w.name, image::Handle::from_rgba(pic.width, pic.height, pic.rgba)))
             })
             .collect();
-        Welcome { step: 0, p: Palette::from_config(&cfg), opacity: cfg.panel_opacity.min(100), cfg, thumbs }
+        Welcome { step: 0, p: Palette::from_config(&cfg), opacity: cfg.panel_opacity.min(100), cfg, thumbs, screens: super::screens::Screens::load() }
     }
 
     fn set(&mut self, key: &str, v: Val) {
@@ -74,7 +78,14 @@ fn finish() -> ! {
 
 fn update(s: &mut Welcome, m: Msg) -> Task<Msg> {
     match m {
-        Msg::Next if s.step + 1 < STEPS => s.step += 1,
+        Msg::Next if s.step + 1 < STEPS => {
+            // Moving on keeps screen settings waiting to be confirmed.
+            if s.screens.confirming() {
+                s.screens.update(super::screens::DMsg::Keep);
+            }
+            s.step += 1;
+        }
+        Msg::Screens(d) => s.screens.update(d),
         Msg::Next | Msg::Finish => finish(),
         Msg::Back => s.step = s.step.saturating_sub(1),
         Msg::Set(k, v) => s.set(k, v),
@@ -108,7 +119,16 @@ fn heading<'a>(p: Palette, title: &'a str, sub: &'a str) -> Element<'a, Msg> {
 
 fn page(s: &Welcome) -> Element<'_, Msg> {
     let p = s.p;
-    match s.step {
+    if s.step == SCREENS_STEP {
+        return column![
+            heading(p, "Screens", "Resolution, scale and where each screen sits. Drag the screens to match your desk."),
+            iced::widget::scrollable(container(s.screens.view(p).map(Msg::Screens)).padding(iced::Padding { right: 14.0, ..iced::Padding::ZERO })).height(Length::Fill),
+        ]
+        .spacing(18)
+        .into();
+    }
+    let step = if s.step > SCREENS_STEP { s.step - 1 } else { s.step };
+    match step {
         0 => column![
             logo(150.0),
             heading(p, "Welcome to advina", "Your desktop, made from scratch. Let's set up a few things — it takes a minute."),
@@ -251,11 +271,16 @@ pub fn run(first_run: bool) -> Result<(), iced_layershell::Error> {
     settings.layer_settings.layer = iced_layershell::reexport::Layer::Top;
     iced_layershell::application(Welcome::new, || "advina-welcome".to_string(), update, view)
         .style(super::transparent_bg)
-        .subscription(|_| {
-            iced::event::listen_with(|e, _, _| match e {
+        .subscription(|s: &Welcome| {
+            let keys = iced::event::listen_with(|e, _, _| match e {
                 iced::Event::Keyboard(k) => Some(Msg::Key(k)),
                 _ => None,
-            })
+            });
+            if s.screens.confirming() {
+                iced::Subscription::batch([keys, iced::time::every(std::time::Duration::from_secs(1)).map(|_| Msg::Screens(super::screens::DMsg::Tick))])
+            } else {
+                keys
+            }
         })
         .settings(settings)
         .run()

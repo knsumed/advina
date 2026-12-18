@@ -84,6 +84,7 @@ struct Settings {
     opacity: u8,
     speed: f64,
     about: Vec<(&'static str, String)>,
+    screens: super::screens::Screens,
 }
 
 #[derive(Debug, Clone)]
@@ -110,6 +111,7 @@ enum Msg {
     ResetPanel,
     Sink(u32),
     Password,
+    Screens(super::screens::DMsg),
     Tick,
 }
 
@@ -187,6 +189,7 @@ impl Settings {
             battery: None,
             sinks: Vec::new(),
             about: about(),
+            screens: super::screens::Screens::load(),
         };
         s.refresh();
         s
@@ -299,7 +302,9 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
             sys::set_power_profile(p);
             s.profile = Some(p.into());
         }
+        Msg::Screens(d) => s.screens.update(d),
         Msg::Tick => {
+            s.screens.update(super::screens::DMsg::Tick);
             s.refresh();
             // Changes made elsewhere (the picker, the file) show up here too.
             let cfg = Config::load();
@@ -500,26 +505,18 @@ fn icon_layout(s: &Settings) -> Element<'_, Msg> {
 
 fn display(s: &Settings) -> Element<'_, Msg> {
     let p = s.p;
-    let scale = match s.cfg.scale {
-        x if x <= 0.0 => "auto",
-        x if x < 1.12 => "1",
-        x if x < 1.37 => "1.25",
-        x if x < 1.75 => "1.5",
-        _ => "2",
-    };
-    let mut rows = vec![line(
-        p,
-        "Scale",
-        Some("Bigger text and windows on dense screens".into()),
-        segmented(p, &[("auto", "Auto"), ("1", "100%"), ("1.25", "125%"), ("1.5", "150%"), ("2", "200%")], scale, |v| {
-            Msg::Set("scale", Val::Float(v.parse().unwrap_or(0.0)))
-        }),
-    )];
+    let mut rows = Vec::new();
     if let Some(b) = s.brightness {
         rows.push(line(p, "Brightness", Some(format!("{b}%")), bar_slider(p, 0..=100u8, b, Msg::Brightness).into()));
     }
     rows.push(line(p, "Night mode", Some("Warmer colours in the evening".into()), switch(p, s.night, Msg::Night)));
-    column![title(p, "Display"), group(p, "Screen", rows)].spacing(22).into()
+    column![
+        title(p, "Display"),
+        column![text("SCREENS").size(12).color(p.muted), s.screens.view(p).map(Msg::Screens)].spacing(8),
+        group(p, "Comfort", rows),
+    ]
+    .spacing(22)
+    .into()
 }
 
 fn sound(s: &Settings) -> Element<'_, Msg> {
@@ -727,8 +724,12 @@ fn view(s: &Settings) -> Element<'_, Msg> {
     container(row![nav, page]).width(Length::Fill).height(Length::Fill).style(super::card(p.s0, 0.0)).into()
 }
 
-fn subscription(_: &Settings) -> Subscription<Msg> {
-    iced::time::every(Duration::from_secs(3)).map(|_| Msg::Tick)
+fn subscription(s: &Settings) -> Subscription<Msg> {
+    let mut subs = vec![iced::time::every(Duration::from_secs(3)).map(|_| Msg::Tick)];
+    if s.screens.confirming() {
+        subs.push(iced::time::every(Duration::from_secs(1)).map(|_| Msg::Screens(super::screens::DMsg::Tick)));
+    }
+    Subscription::batch(subs)
 }
 
 pub fn run() -> iced::Result {

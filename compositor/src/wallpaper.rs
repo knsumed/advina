@@ -145,8 +145,10 @@ impl Wm {
         for device in self.input_devices.clone() {
             crate::input::configure_device(device, &self.theme);
         }
-        if scale_changed && self.theme.scale > 0.0 {
-            self.apply_scale(self.theme.scale);
+        let displays = crate::displays::load();
+        if scale_changed || displays != self.display_config {
+            self.display_config = displays;
+            self.displays_dirty = true;
         }
         self.needs_redraw = true;
     }
@@ -159,27 +161,16 @@ impl Wm {
             tracing::warn!("keyboard layout {layout:?}: {e:?}");
         }
     }
-
-    /// Change the scale of every screen and lay the desktop out again.
-    pub fn apply_scale(&mut self, scale: f64) {
-        let outputs: Vec<Output> = self.space.outputs().cloned().collect();
-        for output in &outputs {
-            output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(scale)), None);
-            smithay::desktop::layer_map_for_output(output).arrange();
-        }
-        // Keep outputs side by side with their new logical widths.
-        let mut x = 0;
-        for output in &outputs {
-            self.space.map_output(output, (x, 0));
-            x += self.space.output_geometry(output).map(|g| g.size.w).unwrap_or(0);
-        }
-    }
 }
 
 /// Watch the settings file and reload when it changes (checked every second).
 pub fn watch_config(handle: &smithay::reexports::calloop::LoopHandle<'static, CalloopData>) {
     use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-    let modified = || std::fs::metadata(crate::theme::config_path()).and_then(|m| m.modified()).ok();
+    // config.toml and displays.toml.
+    let modified = || {
+        let m = |p: std::path::PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+        (m(crate::theme::config_path()), m(crate::displays::path()))
+    };
     let mut last = modified();
     handle
         .insert_source(Timer::from_duration(std::time::Duration::from_secs(1)), move |_, _, data| {

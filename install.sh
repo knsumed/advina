@@ -140,9 +140,30 @@ main() {
     mkdir -p "$CONFIG_DIR/advina"
     [ -f "$CONFIG_DIR/advina/config.toml" ] || cp "$SRC_DIR/assets/config.toml" "$CONFIG_DIR/advina/config.toml"
 
+    check_nvidia
+
     step "Done"
     echo "Log out, choose \"advina\" on the login screen, and log in."
     echo "Tap Super: search   Super+Q: close   Super+1..4: workspaces   Alt+Tab: switch"
+}
+
+# NVIDIA's own driver needs kernel modesetting for any Wayland desktop.
+check_nvidia() {
+    [ -r /sys/module/nvidia/version ] || return 0
+    local version modeset
+    version="$(cat /sys/module/nvidia/version)"
+    modeset="$(cat /sys/module/nvidia_drm/parameters/modeset 2>/dev/null || echo N)"
+    step "NVIDIA driver $version"
+    if [ "${version%%.*}" -lt 495 ] 2>/dev/null; then
+        echo "  This driver is too old for Wayland: install version 535 or newer."
+    fi
+    if [ "$modeset" != "Y" ]; then
+        echo "  Modesetting is off. Add  nvidia-drm.modeset=1  to the kernel parameters"
+        echo "  (GRUB: GRUB_CMDLINE_LINUX in /etc/default/grub, then update-grub or"
+        echo "  grub2-mkconfig -o /boot/grub2/grub.cfg) and restart."
+    else
+        echo "  Modesetting is on: OK."
+    fi
 }
 
 main "$@"

@@ -97,17 +97,47 @@ Les chiffres marchent aussi en AZERTY (&, é, ", ').
 
 ## Premier démarrage et Réglages
 
-Au premier démarrage, un assistant de bienvenue règle l'essentiel : clavier,
+Au premier démarrage, un assistant de bienvenue règle l'essentiel : écrans,
+clavier,
 couleurs, fond d'écran, barre (position et transparence), puis montre les
 raccourcis. Tout s'applique en direct.
 
 **Réglages** (Super+H) : Apparence (accent, fond, fond d'écran, police,
 animations), Barre (haut/bas/gauche/droite, taille, **transparence**, ordre
-et côté des icônes, horloge, batterie), Affichage (échelle, luminosité, mode
+et côté des icônes, horloge, batterie), Affichage (écrans, luminosité, mode
 nuit), Son (volume, sortie audio), Connexions (Wi-Fi, Bluetooth), Clavier et
 souris (disposition, touche Super, vitesse, défilement naturel, toucher pour
 cliquer, raccourcis), Énergie (mode, mise en veille automatique), Date et
 heure, Utilisateurs, À propos.
+
+## Écrans et cartes graphiques
+
+**Réglages → Affichage** (et l'assistant au premier démarrage) : les écrans
+dessinés côte à côte, à glisser pour les placer comme sur le bureau ; pour
+chacun, allumé ou éteint, écran principal (la barre et les nouvelles
+fenêtres), résolution, fréquence, échelle (100 à 300 %) et rotation.
+« Apply » demande « Keep these settings? » et revient en arrière tout seul
+après 15 secondes si on ne confirme pas (au cas où l'écran reste noir).
+
+Chaque écran est reconnu par son EDID (marque, modèle, numéro de série) :
+il garde ses réglages quel que soit le port où on le branche. Tout est dans
+`~/.config/advina/displays.toml`. Brancher ou débrancher un écran marche à
+chaud.
+
+**Intel, AMD, NVIDIA** : advina-compositor dessine avec OpenGL ES sur GBM,
+comme GNOME et KDE.
+
+- Intel et AMD : pilotes libres de Mesa, rien à faire.
+- NVIDIA : pilote propriétaire **535 ou plus récent** (495 au minimum) avec
+  le paramètre noyau `nvidia-drm.modeset=1` (`install.sh` vérifie et dit
+  quoi faire), ou le pilote libre nouveau.
+- Portables à deux GPU (Intel + NVIDIA, AMD + NVIDIA) : le GPU principal
+  dessine, les écrans branchés sur l'autre marchent aussi. Pour choisir le
+  GPU : `ADVINA_DRM_DEVICE=/dev/dri/renderD129`.
+- Écran noir ou image cassée avec un pilote : `ADVINA_NO_MODIFIERS=1`.
+
+Ces variables se mettent dans `~/.config/advina/environment` (une ligne
+`NOM=valeur` chacune), lu au démarrage de la session.
 
 ## Écran de verrouillage
 

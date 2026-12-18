@@ -12,6 +12,7 @@ mod deco;
 mod grabs;
 mod handlers;
 mod input;
+mod displays;
 mod ipc;
 mod lock;
 mod render;
@@ -69,10 +70,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     wallpaper::watch_config(&data.state.loop_handle);
     wallpaper::watch_idle(&data.state.loop_handle);
-    if data.state.theme.scale > 0.0 {
-        let scale = data.state.theme.scale;
-        data.state.apply_scale(scale);
-    }
     if let Err(e) = ipc::init(&data.state.loop_handle) {
         tracing::warn!("advina-compositor socket: {e}");
     }
@@ -85,6 +82,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     startup(&data.state);
 
     event_loop.run(None, &mut data, |data| {
+        if data.state.displays_dirty {
+            data.state.displays_dirty = false;
+            if data.udev.is_some() {
+                udev::apply_displays(data);
+            } else {
+                data.state.arrange_screens();
+            }
+        }
         udev::render_if_needed(data);
         data.state.space.refresh();
         data.state.popups.cleanup();
