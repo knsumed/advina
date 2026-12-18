@@ -24,6 +24,8 @@ pub use state::Wm;
 
 pub struct CalloopData {
     pub state: Wm,
+    /// Screens, GPU and input devices when running on real hardware.
+    pub udev: Option<udev::UdevData>,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -55,7 +57,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let display: Display<Wm> = Display::new()?;
     let seat = if nested { "winit".to_string() } else { "seat0".to_string() };
     let state = Wm::new(&mut event_loop, display, &seat);
-    let mut data = CalloopData { state };
+    let mut data = CalloopData { state, udev: None };
 
     if nested {
         winit::init_winit(&mut event_loop, &mut data)?;
@@ -75,6 +77,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     startup(&data.state);
 
     event_loop.run(None, &mut data, |data| {
+        udev::render_if_needed(data);
         data.state.space.refresh();
         data.state.popups.cleanup();
         let _ = data.state.display_handle.flush_clients();

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=advina
-Comment=A minimalist desktop on niri
+Comment=The advina desktop
 Exec=advina-session
 Type=Application
-DesktopNames=niri
+DesktopNames=advina

@@ -1,15 +1,21 @@
 # advina
 
-Un bureau Linux minimaliste, aux formes arrondies et ondulées, écrit en Rust.
-*A minimalist, rounded, wavy Linux desktop written in Rust.*
+Un environnement de bureau Linux minimaliste, arrondi, écrit en Rust, de zéro.
+*A minimalist, rounded Linux desktop environment, written from scratch in Rust.*
 
-advina est un **shell** (barre, panneau rapide, recherche, musique, menu
-d'alimentation) qui tourne au-dessus du compositeur Wayland
-[niri](https://github.com/YaLTeR/niri). niri gère les fenêtres, les bureaux et
-l'aperçu ; advina dessine tout le reste avec [iced](https://iced.rs).
+advina est un **DE complet**, comme GNOME ou KDE, mais à nous :
 
-La maquette interactive complète (Settings, écran de connexion, widgets…) est
-dans [`mockup/`](mockup/) : ouvrez `mockup/Main.dc.html` dans un navigateur.
+- **advina-wm** : notre propre compositeur Wayland (comme KWin ou Mutter),
+  construit sur la bibliothèque [smithay](https://github.com/Smithay/smithay).
+  Fenêtres flottantes (pas de tiling), barres de titre avec fermer / réduire /
+  plein écran **à gauche**, bordure de la couleur d'accent, coins arrondis,
+  ombres, apparition en fondu, 4 bureaux.
+- **le shell advina** : barre, panneau rapide, recherche, musique, menu
+  d'alimentation, dessinés avec [iced](https://iced.rs).
+- **la session** : une entrée « advina » sur l'écran de connexion.
+
+La maquette interactive complète (Réglages, écran de connexion, widgets,
+sélecteur de fond d'écran…) est dans [`mockup/`](mockup/).
 
 ## Installation
 
@@ -27,34 +33,39 @@ cd advina
 ./install.sh
 ```
 
-Le script installe les paquets nécessaires, Rust si besoin, compile advina
-dans `~/.local/bin`, installe la police Outfit, écrit
-`~/.config/advina/config.toml` et la config niri (l'ancienne est sauvegardée).
-Ensuite : déconnexion, choisir **niri** sur l'écran de connexion, reconnexion.
-
-Options :
+Le script installe les paquets nécessaires, Rust si besoin, compile advina et
+advina-wm, les installe dans `/usr/local`, ajoute la session « advina » à
+l'écran de connexion et écrit `~/.config/advina/config.toml`.
+Ensuite : déconnexion, choisir **advina** sur l'écran de connexion, reconnexion.
 
 | Variable | Effet |
 |---|---|
-| `ADVINA_KEYD=1` | Appuyer sur Super seul ouvre la recherche (installe keyd) |
-| `ADVINA_KEEP_NIRI=1` | Ne touche pas à votre config niri |
 | `ADVINA_NO_PACKAGES=1` | Saute l'installation des paquets |
+| `ADVINA_PREFIX=/usr` | Dossier d'installation (défaut `/usr/local`) |
+| `ADVINA_BRANCH=main` | Branche à installer |
 
-Exemple : `curl -fsSL …/install.sh | ADVINA_KEYD=1 bash`
+Les paquets `.deb`, `.rpm` et Arch se construisent avec `packaging/`.
 
 ## Raccourcis
 
 | Touches | Action |
 |---|---|
-| Super+Space (ou Super seul avec keyd) | Barre de recherche |
-| Super+A | Aperçu des fenêtres |
+| Super seul, Super+Space | Recherche |
 | Super+Q, Alt+F4 | Fermer la fenêtre |
 | Super+1…4 | Aller au bureau 1…4 |
 | Super+Shift+1…4 | Déplacer la fenêtre vers un bureau |
 | Alt+Tab | Changer de fenêtre |
-| Ctrl+Shift+S | Capture d'une zone |
-| Super+H | Réglages (fichier de config pour l'instant) |
+| Super+F / double-clic sur le titre | Agrandir |
+| Super+Shift+F | Plein écran |
+| Super+M | Réduire |
+| Super+glisser (gauche / droit) | Déplacer / redimensionner |
+| Super+H | Réglages |
 | Super+Return | Terminal |
+| Super+L | Verrouiller |
+| Super+Shift+E | Quitter la session |
+| Ctrl+Alt+F1…F12 | Changer de console |
+
+Les chiffres marchent aussi en AZERTY (&, é, ", ').
 
 ## Réglages
 
@@ -69,36 +80,39 @@ clock_24h = true
 
 ## Ce qui marche / ce qui manque
 
-Fait : barre (applications, bureaux en petites boules, musique, statut,
-alimentation), panneau rapide (Wi-Fi, Bluetooth, mode nuit, son, luminosité,
-mode d'énergie, presse-papiers, verrouillage), recherche floue des apps
-(« so » → Sober, Spotify), popup musique, menu d'alimentation.
+Fait : le compositeur (fenêtres, décorations, bureaux, layer-shell pour la
+barre, presse-papiers), la barre, le panneau rapide, la recherche floue, le
+popup musique, le menu d'alimentation. Testé en mode imbriqué
+(`advina-wm --nested`).
 
-Pas encore : l'app Réglages graphique, l'app Fichiers, la Boutique, l'écran de
-connexion, les widgets du bureau, la liste des réseaux Wi-Fi. Le shell n'a pas
-encore été testé sur une vraie machine : merci d'ouvrir une issue si quelque
-chose casse.
+Pas encore : le mode matériel (`--tty`) est écrit mais **pas encore testé sur
+une vraie machine** ; l'aperçu Super+A, la capture d'écran, le verrouillage
+intégré, XWayland, le fond d'écran et son sélecteur, l'app Réglages
+graphique, Fichiers, la Boutique, l'écran de connexion, les widgets. Merci
+d'ouvrir une issue si quelque chose casse.
 
 ## Développement
 
 ```sh
-cargo build
-cargo test
-advina bar      # ou panel, search, music, power
+cargo build --workspace
+cargo test --workspace
+advina-wm --nested     # dans une session existante, ouvre une fenêtre
 ```
 
-Chaque popup est un processus séparé ; relancer la même commande la referme.
-L'accès au système passe par les outils standards : `wpctl`, `brightnessctl`,
-`nmcli`, `bluetoothctl`, `playerctl`, `powerprofilesctl`, `wlsunset`,
-`cliphist`, `niri msg`.
+advina-wm écoute sur `$XDG_RUNTIME_DIR/advina-wm.sock`
+(`workspaces`, `workspace N`, `close`, `quit`).
 
 ---
 
 ### English
 
+advina is a full desktop environment written from scratch in Rust: its own
+Wayland compositor (advina-wm, built on smithay; floating windows, title
+buttons on the left, accent-coloured borders, rounded corners, shadows) plus
+the advina shell (bar, quick panel, search, music, power menu).
+
 **Install:** `curl -fsSL https://raw.githubusercontent.com/knsumed/advina/main/install.sh | bash`
-(or clone and run `./install.sh`). Then log out and pick **niri** at login.
-advina is the shell (bar, quick panel, search, music, power menu) on top of the
-niri compositor. Shortcuts and settings are in the tables above. Settings,
-Files, Store, the login screen and desktop widgets exist only in the mockup so
-far, and the shell has not been tested on real hardware yet.
+(or clone and run `./install.sh`), then log out and pick **advina** at login.
+Shortcuts and settings are in the tables above. The hardware (`--tty`) mode
+has not been tested on real machines yet; the Settings app, Files, Store,
+login screen, wallpaper and widgets exist only in the mockup so far.

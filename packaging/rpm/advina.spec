@@ -1,7 +1,7 @@
 Name:           advina
 Version:        0.1.0
 Release:        1%{?dist}
-Summary:        Minimalist rounded desktop shell for niri
+Summary:        Minimalist rounded desktop environment
 License:        MIT AND OFL-1.1
 URL:            https://github.com/knsumed/advina
 Source0:        %{name}-%{version}.tar.gz
@@ -15,12 +15,21 @@ BuildRequires:  curl
 BuildRequires:  pkgconf-pkg-config
 BuildRequires:  wayland-devel
 BuildRequires:  libxkbcommon-devel
+BuildRequires:  systemd-devel
+BuildRequires:  libinput-devel
+BuildRequires:  mesa-libgbm-devel
+BuildRequires:  libseat-devel
+BuildRequires:  libdrm-devel
+BuildRequires:  mesa-libEGL-devel
 
-Requires:       niri
 Requires:       libwayland-client
 Requires:       libwayland-egl
 Requires:       libxkbcommon
-Requires:       (mesa-libEGL or vulkan-loader)
+Requires:       mesa-libEGL
+Requires:       mesa-libgbm
+Requires:       libinput
+Requires:       libseat
+Requires:       libdrm
 Recommends:     pipewire
 Recommends:     wireplumber
 Recommends:     brightnessctl
@@ -35,12 +44,14 @@ Recommends:     swaylock
 Recommends:     swayidle
 Recommends:     foot
 Recommends:     xdg-utils
+Recommends:     adwaita-cursor-theme
+Recommends:     xdg-desktop-portal-gtk
 
 %global debug_package %{nil}
 
 %description
 advina is a Wayland desktop shell written in Rust: top bar, quick panel,
-app search, music popup and power menu, on top of the niri compositor.
+app search, music popup and power menu, with its own window manager.
 Pick "advina" on the login screen after installing.
 
 %prep
@@ -57,6 +68,7 @@ rm -rf %{buildroot}%{_datadir}/licenses %{buildroot}%{_docdir}
 %license LICENSE
 %doc README.md
 %{_bindir}/advina
+%{_bindir}/advina-wm
 %{_bindir}/advina-session
 %{_datadir}/wayland-sessions/advina.desktop
 %{_datadir}/advina/

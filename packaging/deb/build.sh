@@ -25,12 +25,12 @@ Homepage: https://github.com/knsumed/advina
 Section: x11
 Priority: optional
 Installed-Size: $(du -sk "$ROOT/usr" | cut -f1)
-Depends: libc6 (>= 2.36), libgcc-s1, libwayland-client0, libwayland-egl1, libxkbcommon0, libegl1 | libvulkan1
-Recommends: niri, pipewire, wireplumber, brightnessctl, network-manager, bluez, playerctl, power-profiles-daemon, wlsunset, cliphist, wl-clipboard, swaylock, swayidle, foot, xdg-utils
-Suggests: keyd
-Description: minimalist rounded desktop shell for niri
- advina is a Wayland desktop shell written in Rust: top bar, quick panel,
- app search, music popup and power menu, on top of the niri compositor.
+Depends: libc6 (>= 2.36), libgcc-s1, libwayland-client0, libwayland-egl1, libxkbcommon0, libegl1, libgles2, libgbm1, libdrm2, libinput10, libseat1, libudev1
+Recommends: pipewire, wireplumber, brightnessctl, network-manager, bluez, playerctl, power-profiles-daemon, wlsunset, cliphist, wl-clipboard, swaylock, swayidle, foot, xdg-utils, adwaita-icon-theme, dbus-user-session, xdg-desktop-portal-gtk
+Description: minimalist rounded desktop environment
+ advina is a Wayland desktop environment written in Rust: its own window
+ manager (advina-wm) with floating windows and workspaces, a top bar, quick
+ panel, app search, music popup and power menu.
  Pick "advina" on the login screen after installing.
 CONTROL
 

@@ -1,23 +1,21 @@
 #!/usr/bin/env bash
-# advina installer.
+# advina installer (builds from source).
 #
 #   curl -fsSL https://raw.githubusercontent.com/knsumed/advina/main/install.sh | bash
 # or
 #   git clone https://github.com/knsumed/advina && cd advina && ./install.sh
 #
 # Options (environment variables):
-#   ADVINA_KEYD=1          tap Super alone to open search (installs keyd, system-wide)
-#   ADVINA_KEEP_NIRI=1     do not touch ~/.config/niri/config.kdl
 #   ADVINA_NO_PACKAGES=1   skip the package manager step
 #   ADVINA_BRANCH=main     branch to install from
+#   ADVINA_PREFIX=/usr/local
 set -euo pipefail
 
 REPO_URL="https://github.com/knsumed/advina"
 BRANCH="${ADVINA_BRANCH:-main}"
 SRC_DIR="$HOME/.local/src/advina"
-BIN_DIR="$HOME/.local/bin"
+PREFIX="${ADVINA_PREFIX:-/usr/local}"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}"
-FONT_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/fonts"
 MIN_RUST="1.88"
 
 bold() { printf '\033[1m%s\033[0m\n' "$*"; }
@@ -29,6 +27,7 @@ if [ "$(id -u)" -eq 0 ] && [ "${ADVINA_ALLOW_ROOT:-0}" != "1" ]; then
     die "run this as your normal user, not root (it asks for sudo when needed)"
 fi
 SUDO="sudo"
+[ "$(id -u)" -eq 0 ] && SUDO=""
 
 # ---------------------------------------------------------------- packages
 
@@ -43,35 +42,32 @@ detect_distro() {
     esac
 }
 
-# Install what is required; try optional packages one by one and only warn.
+# What it takes to build advina, then what the desktop uses at run time
+# (those are tried one by one, a missing one only gives a warning).
+RUNTIME_ARCH="pipewire wireplumber brightnessctl networkmanager bluez bluez-utils playerctl power-profiles-daemon wlsunset cliphist wl-clipboard foot xdg-utils adwaita-cursors xdg-desktop-portal-gtk"
+RUNTIME_FEDORA="pipewire wireplumber brightnessctl NetworkManager bluez playerctl power-profiles-daemon wlsunset cliphist wl-clipboard foot xdg-utils adwaita-cursor-theme xdg-desktop-portal-gtk"
+RUNTIME_DEBIAN="pipewire wireplumber brightnessctl network-manager bluez playerctl power-profiles-daemon wlsunset cliphist wl-clipboard foot xdg-utils adwaita-icon-theme dbus-user-session xdg-desktop-portal-gtk"
+
 install_packages() {
-    local distro="$1"
-    case "$distro" in
+    case "$1" in
         arch)
-            $SUDO pacman -S --needed --noconfirm base-devel git curl pkgconf wayland libxkbcommon
-            for p in niri pipewire wireplumber brightnessctl networkmanager bluez bluez-utils playerctl \
-                     power-profiles-daemon wlsunset cliphist wl-clipboard swaylock swayidle foot xdg-utils; do
-                $SUDO pacman -S --needed --noconfirm "$p" || warn "could not install $p"
-            done
+            $SUDO pacman -S --needed --noconfirm base-devel git curl pkgconf wayland libxkbcommon libinput mesa seatd libdrm systemd-libs
+            for p in $RUNTIME_ARCH; do $SUDO pacman -S --needed --noconfirm "$p" >/dev/null || warn "could not install $p"; done
             ;;
         fedora)
-            $SUDO dnf install -y gcc git curl pkgconf-pkg-config wayland-devel libxkbcommon-devel
-            for p in niri pipewire wireplumber brightnessctl NetworkManager bluez playerctl \
-                     power-profiles-daemon wlsunset cliphist wl-clipboard swaylock swayidle foot xdg-utils; do
-                $SUDO dnf install -y "$p" || warn "could not install $p"
-            done
+            $SUDO dnf install -y gcc make git curl pkgconf-pkg-config wayland-devel libxkbcommon-devel systemd-devel \
+                libinput-devel mesa-libgbm-devel libseat-devel libdrm-devel mesa-libEGL-devel
+            for p in $RUNTIME_FEDORA; do $SUDO dnf install -y "$p" >/dev/null || warn "could not install $p"; done
             ;;
         debian)
             $SUDO apt-get update
-            $SUDO apt-get install -y build-essential git curl pkg-config libwayland-dev libxkbcommon-dev
-            for p in niri pipewire wireplumber brightnessctl network-manager bluez playerctl \
-                     power-profiles-daemon wlsunset cliphist wl-clipboard swaylock swayidle foot xdg-utils; do
-                $SUDO apt-get install -y "$p" || warn "could not install $p"
-            done
+            $SUDO apt-get install -y build-essential git curl pkg-config libwayland-dev libxkbcommon-dev libudev-dev \
+                libinput-dev libgbm-dev libseat-dev libdrm-dev libegl-dev libgles-dev
+            for p in $RUNTIME_DEBIAN; do $SUDO apt-get install -y "$p" >/dev/null || warn "could not install $p"; done
             ;;
         *)
-            warn "unknown distribution: install niri, rust, pipewire, brightnessctl, NetworkManager,"
-            warn "bluez, playerctl, power-profiles-daemon, wlsunset, cliphist, wl-clipboard yourself."
+            warn "unknown distribution: install Rust and the development files for wayland, xkbcommon,"
+            warn "libinput, gbm, libseat, libdrm, libudev and EGL yourself."
             ;;
     esac
 }
@@ -83,13 +79,8 @@ ensure_rust() {
     if command -v cargo >/dev/null; then
         local v
         v="$(rustc --version | awk '{print $2}')"
-        if version_ge "$v" "$MIN_RUST"; then
-            return
-        fi
-        if command -v rustup >/dev/null; then
-            rustup update stable
-            return
-        fi
+        version_ge "$v" "$MIN_RUST" && return
+        if command -v rustup >/dev/null; then rustup update stable; return; fi
         warn "Rust $v is too old (need $MIN_RUST); installing a newer one with rustup in ~/.cargo"
     fi
     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
@@ -99,14 +90,12 @@ ensure_rust() {
 # ---------------------------------------------------------------- source
 
 find_source() {
-    # Running from a checkout? Use it as is.
     local here
     here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
     if [ -n "$here" ] && [ -f "$here/Cargo.toml" ] && grep -q '^name = "advina"' "$here/Cargo.toml"; then
         SRC_DIR="$here"
         return
     fi
-    # Otherwise (curl | bash) clone or update ~/.local/src/advina.
     if [ -d "$SRC_DIR/.git" ]; then
         git -C "$SRC_DIR" fetch --depth 1 origin "$BRANCH"
         git -C "$SRC_DIR" checkout -q "$BRANCH"
@@ -115,70 +104,6 @@ find_source() {
         mkdir -p "$(dirname "$SRC_DIR")"
         git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$SRC_DIR"
     fi
-}
-
-# ---------------------------------------------------------------- config
-
-install_font() {
-    if fc-list 2>/dev/null | grep -qi "Outfit"; then
-        return
-    fi
-    mkdir -p "$FONT_DIR"
-    if curl -fsSL -o "$FONT_DIR/Outfit.ttf" \
-        "https://github.com/google/fonts/raw/main/ofl/outfit/Outfit%5Bwght%5D.ttf"; then
-        fc-cache -f "$FONT_DIR" >/dev/null 2>&1 || true
-    else
-        warn "could not download the Outfit font; the default font will be used"
-    fi
-}
-
-install_niri_config() {
-    local dest="$CONFIG_DIR/niri/config.kdl"
-    mkdir -p "$CONFIG_DIR/niri"
-    if [ "${ADVINA_KEEP_NIRI:-0}" = "1" ]; then
-        bold "Keeping your niri config. Add this line to it to start the shell:"
-        echo '    spawn-at-startup "advina" "bar"'
-        return
-    fi
-    # Login managers often start the session without ~/.local/bin in PATH,
-    # so point niri at the binary directly.
-    local tmp
-    tmp="$(mktemp)"
-    sed "s|\"advina\"|\"$BIN_DIR/advina\"|g" "$SRC_DIR/assets/niri/config.kdl" >"$tmp"
-    if [ -f "$dest" ] && ! cmp -s "$dest" "$tmp"; then
-        local backup
-        backup="$dest.bak-$(date +%Y%m%d-%H%M%S)"
-        cp "$dest" "$backup"
-        echo "Saved your old niri config to $backup"
-    fi
-    mv "$tmp" "$dest"
-    if command -v niri >/dev/null; then
-        niri validate -c "$dest" || warn "niri says the config has a problem (see above)"
-    fi
-}
-
-install_advina_config() {
-    local dest="$CONFIG_DIR/advina/config.toml"
-    mkdir -p "$CONFIG_DIR/advina"
-    [ -f "$dest" ] || cp "$SRC_DIR/assets/config.toml" "$dest"
-}
-
-install_keyd() {
-    [ "${ADVINA_KEYD:-0}" = "1" ] || return 0
-    if ! command -v keyd >/dev/null; then
-        case "$1" in
-            arch) $SUDO pacman -S --needed --noconfirm keyd || true ;;
-            debian) $SUDO apt-get install -y keyd || true ;;
-        esac
-    fi
-    if ! command -v keyd >/dev/null; then
-        warn "keyd is not available here; Super+Space still opens the search bar"
-        return
-    fi
-    $SUDO mkdir -p /etc/keyd
-    $SUDO cp "$SRC_DIR/assets/keyd.conf" /etc/keyd/default.conf
-    $SUDO systemctl enable --now keyd || true
-    $SUDO keyd reload 2>/dev/null || true
 }
 
 # ---------------------------------------------------------------- main
@@ -190,7 +115,9 @@ main() {
     echo "Distribution: $distro"
 
     if [ "${ADVINA_NO_PACKAGES:-0}" != "1" ]; then
-        command -v sudo >/dev/null || die "sudo is needed to install packages (or set ADVINA_NO_PACKAGES=1)"
+        if [ -n "$SUDO" ] && ! command -v sudo >/dev/null; then
+            die "sudo is needed (or set ADVINA_NO_PACKAGES=1)"
+        fi
         step "Installing packages"
         install_packages "$distro"
     fi
@@ -203,29 +130,19 @@ main() {
     find_source
     echo "Source: $SRC_DIR"
 
-    step "Building (this takes a few minutes the first time)"
-    (cd "$SRC_DIR" && cargo build --release --locked)
-    mkdir -p "$BIN_DIR"
-    install -m 755 "$SRC_DIR/target/release/advina" "$BIN_DIR/advina"
-    echo "Installed $BIN_DIR/advina"
+    step "Building (a few minutes the first time)"
+    make -C "$SRC_DIR" all
 
-    step "Font, settings and niri config"
-    install_font
-    install_advina_config
-    install_niri_config
-    install_keyd "$distro"
+    step "Installing to $PREFIX"
+    # The session file goes where every login screen looks.
+    $SUDO make -C "$SRC_DIR" install PREFIX="$PREFIX" SESSIONDIR=/usr/share/wayland-sessions
 
-    if ! command -v niri >/dev/null; then
-        warn "niri is not installed. advina needs it: see https://github.com/YaLTeR/niri/wiki/Getting-Started"
-    fi
-    case ":$PATH:" in
-        *":$BIN_DIR:"*) ;;
-        *) warn "$BIN_DIR is not in your PATH; add it in ~/.profile so niri finds advina" ;;
-    esac
+    mkdir -p "$CONFIG_DIR/advina"
+    [ -f "$CONFIG_DIR/advina/config.toml" ] || cp "$SRC_DIR/assets/config.toml" "$CONFIG_DIR/advina/config.toml"
 
     step "Done"
-    echo "Log out, choose \"niri\" on the login screen, and log in."
-    echo "Super+Space: search   Super+A: overview   Super+Q: close   Super+1..4: workspaces"
+    echo "Log out, choose \"advina\" on the login screen, and log in."
+    echo "Tap Super: search   Super+Q: close   Super+1..4: workspaces   Alt+Tab: switch"
 }
 
 main "$@"

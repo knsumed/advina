@@ -1,19 +1,13 @@
 #!/bin/sh
-# Starts the advina desktop: niri with advina's configuration.
-# Your own copy, if you made one, wins over the default:
-#   ~/.config/advina/niri.kdl
-cfg="${XDG_CONFIG_HOME:-$HOME/.config}/advina/niri.kdl"
-if [ ! -f "$cfg" ]; then
-    for dir in /usr/share/advina /usr/local/share/advina; do
-        if [ -f "$dir/niri/config.kdl" ]; then
-            cfg="$dir/niri/config.kdl"
-            break
-        fi
-    done
+# Starts the advina desktop from the login screen.
+export XDG_CURRENT_DESKTOP=advina
+export XDG_SESSION_DESKTOP=advina
+export XDG_SESSION_TYPE=wayland
+export MOZ_ENABLE_WAYLAND=1
+export QT_QPA_PLATFORM="wayland;xcb"
+export ELECTRON_OZONE_PLATFORM_HINT=auto
+# GTK apps draw their own title bar: put its buttons on the left like ours.
+if command -v gsettings >/dev/null 2>&1; then
+    gsettings set org.gnome.desktop.wm.preferences button-layout 'close,minimize,maximize:' 2>/dev/null
 fi
-export NIRI_CONFIG="$cfg"
-export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-niri}"
-if command -v niri-session >/dev/null 2>&1; then
-    exec niri-session
-fi
-exec niri --session
+exec advina-wm

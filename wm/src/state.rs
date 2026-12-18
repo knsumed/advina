@@ -82,6 +82,8 @@ pub struct Wm {
 
     pub seat: Seat<Self>,
     pub cursor_status: smithay::input::pointer::CursorImageStatus,
+    /// GPU buffer sharing (hardware mode only).
+    pub dmabuf: Option<(smithay::wayland::dmabuf::DmabufState, smithay::wayland::dmabuf::DmabufGlobal)>,
 }
 
 impl Wm {
@@ -139,6 +141,7 @@ impl Wm {
             popups: PopupManager::default(),
             seat,
             cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
+            dmabuf: None,
         }
     }
 

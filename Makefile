@@ -3,9 +3,12 @@
 #   make install DESTDIR=pkg PREFIX=/usr (for packaging)
 
 PREFIX ?= /usr/local
+# Login screens look for sessions here; install.sh points it at /usr/share.
+SESSIONDIR ?= $(PREFIX)/share/wayland-sessions
 DESTDIR ?=
 CARGO ?= cargo
 BIN = target/release/advina
+WM = target/release/advina-wm
 FONT = assets/fonts/Outfit.ttf
 FONT_URL = https://github.com/google/fonts/raw/main/ofl/outfit/Outfit%5Bwght%5D.ttf
 
@@ -14,7 +17,7 @@ FONT_URL = https://github.com/google/fonts/raw/main/ofl/outfit/Outfit%5Bwght%5D.
 all: build font
 
 build:
-	$(CARGO) build --release --locked
+	$(CARGO) build --release --locked --workspace
 
 # The Outfit font (SIL Open Font License). Optional: skipped if offline.
 font:
@@ -23,18 +26,20 @@ font:
 
 install:
 	install -Dm755 $(BIN) $(DESTDIR)$(PREFIX)/bin/advina
+	install -Dm755 $(WM) $(DESTDIR)$(PREFIX)/bin/advina-wm
 	install -Dm755 assets/advina-session $(DESTDIR)$(PREFIX)/bin/advina-session
-	install -Dm644 assets/advina.desktop $(DESTDIR)$(PREFIX)/share/wayland-sessions/advina.desktop
-	install -Dm644 assets/niri/config.kdl $(DESTDIR)$(PREFIX)/share/advina/niri/config.kdl
-	install -Dm644 assets/keyd.conf $(DESTDIR)$(PREFIX)/share/advina/keyd.conf
+	sed -i 's|^exec advina-wm|exec $(PREFIX)/bin/advina-wm|' $(DESTDIR)$(PREFIX)/bin/advina-session
+	install -d $(DESTDIR)$(SESSIONDIR)
+	sed 's|^Exec=.*|Exec=$(PREFIX)/bin/advina-session|' assets/advina.desktop >$(DESTDIR)$(SESSIONDIR)/advina.desktop
+	chmod 644 $(DESTDIR)$(SESSIONDIR)/advina.desktop
 	install -Dm644 assets/config.toml $(DESTDIR)$(PREFIX)/share/advina/config.toml
 	install -Dm644 README.md $(DESTDIR)$(PREFIX)/share/doc/advina/README.md
 	install -Dm644 LICENSE $(DESTDIR)$(PREFIX)/share/licenses/advina/LICENSE
 	if [ -s $(FONT) ]; then install -Dm644 $(FONT) $(DESTDIR)$(PREFIX)/share/fonts/advina/Outfit.ttf; fi
 
 uninstall:
-	rm -f $(DESTDIR)$(PREFIX)/bin/advina $(DESTDIR)$(PREFIX)/bin/advina-session
-	rm -f $(DESTDIR)$(PREFIX)/share/wayland-sessions/advina.desktop
+	rm -f $(DESTDIR)$(PREFIX)/bin/advina $(DESTDIR)$(PREFIX)/bin/advina-wm $(DESTDIR)$(PREFIX)/bin/advina-session
+	rm -f $(DESTDIR)$(SESSIONDIR)/advina.desktop
 	rm -rf $(DESTDIR)$(PREFIX)/share/advina $(DESTDIR)$(PREFIX)/share/doc/advina
 	rm -rf $(DESTDIR)$(PREFIX)/share/licenses/advina $(DESTDIR)$(PREFIX)/share/fonts/advina
 
