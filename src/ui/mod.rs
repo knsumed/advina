@@ -164,6 +164,10 @@ pub fn popup_settings(mut anchor: Anchor, size: (u32, u32), mut margin: (i32, i3
         anchor = (anchor - Anchor::Top) | Anchor::Bottom;
         margin = (margin.2, margin.1, margin.0, margin.3);
     }
+    if corner && cfg.bar_position == "left" && anchor.contains(Anchor::Right) {
+        anchor = (anchor - Anchor::Right) | Anchor::Left;
+        margin = (margin.0, margin.3, margin.2, margin.1);
+    }
     let font = cfg.font;
     Settings {
         default_font: iced::Font::with_name(Box::leak(font.into_boxed_str())),

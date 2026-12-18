@@ -5,7 +5,7 @@
 
 use super::{icon, pill};
 use crate::sys;
-use crate::theme::{accent_hex, hex, surfaces, Config, Palette};
+use crate::theme::{accent_hex, bar_item_label, hex, surfaces, Config, Palette, BAR_END, BAR_START};
 use iced::widget::{button, column, container, image, pick_list, row, scrollable, slider, text, toggler, Space};
 use iced::{Alignment, Background, Border, Color, ContentFit, Element, Font, Length, Subscription, Task, Theme};
 use std::time::Duration;
@@ -24,10 +24,11 @@ enum Section {
     Keyboard,
     Power,
     Time,
+    Users,
     About,
 }
 
-const SECTIONS: [(Section, &str, &str); 9] = [
+const SECTIONS: [(Section, &str, &str); 10] = [
     (Section::Appearance, "Appearance", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 3v18"),
     (Section::Panel, "Panel", "M5 4h14a2 2 0 0 1 2 2v3H3V6a2 2 0 0 1 2-2zM3 13h18M3 17h12"),
     (Section::Display, "Display", "M6 4h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM8 21h8M12 17v4"),
@@ -36,6 +37,7 @@ const SECTIONS: [(Section, &str, &str); 9] = [
     (Section::Keyboard, "Keyboard & mouse", "M4 7h16a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM7 11h.01M11 11h.01M15 11h.01M8 14h8"),
     (Section::Power, "Power", "M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"),
     (Section::Time, "Date & time", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3 2"),
+    (Section::Users, "Users", "M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM4 21a8 8 0 0 1 16 0"),
     (Section::About, "About", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 11v5M12 7.5h.01"),
 ];
 
@@ -46,6 +48,7 @@ pub enum Val {
     Bool(bool),
     Int(i64),
     Float(f64),
+    List(Vec<String>),
 }
 
 impl From<Val> for toml_edit::Value {
@@ -55,6 +58,7 @@ impl From<Val> for toml_edit::Value {
             Val::Bool(b) => b.into(),
             Val::Int(i) => i.into(),
             Val::Float(f) => ((f * 100.0).round() / 100.0).into(),
+            Val::List(l) => l.iter().collect::<toml_edit::Array>().into(),
         }
     }
 }
@@ -75,6 +79,7 @@ struct Settings {
     bt: Option<bool>,
     profile: Option<String>,
     battery: Option<u8>,
+    sinks: Vec<(u32, String, bool)>,
     /// Slider values while dragging (written when released).
     opacity: u8,
     speed: f64,
@@ -98,6 +103,13 @@ enum Msg {
     Bt(bool),
     Profile(&'static str),
     Welcome,
+    /// Move a bar item up (-1) or down (+1) within its side.
+    MoveItem(&'static str, i32),
+    /// Send a bar item to the other side.
+    SwapSide(&'static str),
+    ResetPanel,
+    Sink(u32),
+    Password,
     Tick,
 }
 
@@ -173,6 +185,7 @@ impl Settings {
             bt: None,
             profile: None,
             battery: None,
+            sinks: Vec::new(),
             about: about(),
         };
         s.refresh();
@@ -188,6 +201,12 @@ impl Settings {
         self.bt = sys::bluetooth_on();
         self.profile = sys::power_profile();
         self.battery = sys::battery();
+        self.sinks = sys::sinks();
+    }
+
+    fn save_bar(&mut self, start: Vec<&str>, end: Vec<&str>) {
+        self.set("bar_start", Val::List(start.iter().map(|s| s.to_string()).collect()));
+        self.set("bar_end", Val::List(end.iter().map(|s| s.to_string()).collect()));
     }
 
     fn set(&mut self, key: &str, v: Val) {
@@ -215,6 +234,39 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
         Msg::SpeedDone => s.set("pointer_speed", Val::Float(s.speed)),
         Msg::Picker => sys::open_popup("wallpapers"),
         Msg::Welcome => sys::spawn(&sys::self_exe(), &["welcome"]),
+        Msg::MoveItem(id, d) => {
+            let (mut start, mut end) = s.cfg.bar_layout();
+            for list in [&mut start, &mut end] {
+                if let Some(i) = list.iter().position(|x| *x == id) {
+                    let j = (i as i32 + d).clamp(0, list.len() as i32 - 1) as usize;
+                    list.swap(i, j);
+                }
+            }
+            s.save_bar(start, end);
+        }
+        Msg::SwapSide(id) => {
+            let (mut start, mut end) = s.cfg.bar_layout();
+            if let Some(i) = start.iter().position(|x| *x == id) {
+                start.remove(i);
+                end.insert(0, id);
+            } else if let Some(i) = end.iter().position(|x| *x == id) {
+                end.remove(i);
+                start.push(id);
+            }
+            s.save_bar(start, end);
+        }
+        Msg::ResetPanel => {
+            s.save_bar(BAR_START.to_vec(), BAR_END.to_vec());
+            s.set("bar_position", Val::Str("top".into()));
+            s.set("bar_size", Val::Str("m".into()));
+            s.opacity = 72;
+            s.set("panel_opacity", Val::Int(72));
+        }
+        Msg::Sink(id) => {
+            sys::set_default_sink(id);
+            s.sinks.iter_mut().for_each(|k| k.2 = k.0 == id);
+        }
+        Msg::Password => sys::spawn_shell("${TERMINAL:-foot} -e passwd"),
         Msg::Volume(v) => {
             sys::set_volume(v);
             s.volume = Some((v, false));
@@ -394,7 +446,7 @@ fn panel(s: &Settings) -> Element<'_, Msg> {
     column![
         title(p, "Panel"),
         group(p, "Layout", vec![
-            line(p, "Position", None, segmented(p, &[("top", "Top"), ("bottom", "Bottom")], &s.cfg.bar_position, |v| Msg::Set("bar_position", Val::Str(v.into())))),
+            line(p, "Position", None, segmented(p, &[("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")], &s.cfg.bar_position, |v| Msg::Set("bar_position", Val::Str(v.into())))),
             line(p, "Size", None, segmented(p, &[("s", "Small"), ("m", "Medium"), ("l", "Large")], &s.cfg.bar_size, |v| Msg::Set("bar_size", Val::Str(v.into())))),
         ]),
         group(p, "Look", vec![line(
@@ -403,13 +455,47 @@ fn panel(s: &Settings) -> Element<'_, Msg> {
             Some(format!("{}% opaque · the bar changes as you drag", s.opacity)),
             bar_slider(p, 0..=100u8, s.opacity, Msg::Opacity).into(),
         )]),
+        icon_layout(s),
         group(p, "Status", vec![
             line(p, "24-hour clock", None, switch(p, s.cfg.clock_24h, |b| Msg::Set("clock_24h", Val::Bool(b)))),
             line(p, "Battery percentage", None, switch(p, s.cfg.battery_percentage, |b| Msg::Set("battery_percentage", Val::Bool(b)))),
         ]),
+        row![
+            Space::new().width(Length::Fill),
+            button(text("Reset panel").size(13)).padding([8, 14]).style(pill(p, false, p.s2, 16.0)).on_press(Msg::ResetPanel)
+        ],
     ]
     .spacing(22)
     .into()
+}
+
+/// The bar items on each side, with buttons to reorder them.
+fn icon_layout(s: &Settings) -> Element<'_, Msg> {
+    let p = s.p;
+    let vertical = s.cfg.bar_vertical();
+    let (start, end) = s.cfg.bar_layout();
+    let (start_name, end_name) = if vertical { ("Top", "Bottom") } else { ("Left", "Right") };
+    let small = |glyph: &'static str, msg: Msg| -> Element<'static, Msg> {
+        button(container(icon(glyph, p.text, 14.0)).center(30)).padding(0).width(30).height(30).style(pill(p, false, p.s2, 15.0)).on_press(msg).into()
+    };
+    let (up, down) = if vertical { ("M6 15l6-6 6 6", "M6 9l6 6 6-6") } else { ("M15 6l-6 6 6 6", "M9 6l6 6-6 6") };
+    let mut rows: Vec<Element<Msg>> = Vec::new();
+    for (side, items, other) in [(start_name, &start, end_name), (end_name, &end, start_name)] {
+        rows.push(text(side).size(12).color(p.muted).into());
+        if items.is_empty() {
+            rows.push(text("Nothing here").size(13).color(p.muted).into());
+        }
+        for &id in items.iter() {
+            let swap = button(text(format!("To {}", other.to_lowercase())).size(12).width(Length::Fill).align_x(Alignment::Center)).width(84).padding([6, 10]).style(pill(p, false, p.s2, 15.0)).on_press(Msg::SwapSide(id));
+            rows.push(line(
+                p,
+                bar_item_label(id),
+                None,
+                row![small(up, Msg::MoveItem(id, -1)), small(down, Msg::MoveItem(id, 1)), swap].spacing(6).align_y(Alignment::Center).into(),
+            ));
+        }
+    }
+    group(p, "Icon layout", rows)
 }
 
 fn display(s: &Settings) -> Element<'_, Msg> {
@@ -445,7 +531,23 @@ fn sound(s: &Settings) -> Element<'_, Msg> {
         ],
         None => vec![line(p, "No sound server", Some("Install PipeWire and WirePlumber".into()), Space::new().into())],
     };
-    column![title(p, "Sound"), group(p, "Output", rows)].spacing(22).into()
+    let mut page = column![title(p, "Sound"), group(p, "Volume", rows)].spacing(22);
+    if !s.sinks.is_empty() {
+        let devices = s
+            .sinks
+            .iter()
+            .map(|(id, name, on)| {
+                let choose: Element<Msg> = if *on {
+                    container(text("In use").size(12).color(p.s1)).padding([6, 12]).style(super::card(p.accent, 14.0)).into()
+                } else {
+                    button(text("Use").size(12)).padding([6, 12]).style(pill(p, false, p.s2, 14.0)).on_press(Msg::Sink(*id)).into()
+                };
+                line(p, name, None, choose)
+            })
+            .collect();
+        page = page.push(group(p, "Output device", devices));
+    }
+    page.into()
 }
 
 fn connections(s: &Settings) -> Element<'_, Msg> {
@@ -492,7 +594,10 @@ fn keyboard(s: &Settings) -> Element<'_, Msg> {
     .collect();
     column![
         title(p, "Keyboard & mouse"),
-        group(p, "Keyboard", vec![line(p, "Layout", None, layout.into())]),
+        group(p, "Keyboard", vec![
+            line(p, "Layout", None, layout.into()),
+            line(p, "Super key", Some("What tapping Super alone does".into()), segmented(p, &[("search", "Search"), ("none", "Nothing")], &s.cfg.super_action, |v| Msg::Set("super_action", Val::Str(v.into())))),
+        ]),
         group(p, "Mouse and touchpad", vec![
             line(p, "Pointer speed", None, speed.into()),
             line(p, "Natural scrolling", Some("Content follows your fingers on the touchpad".into()), switch(p, s.cfg.natural_scroll, |b| Msg::Set("natural_scroll", Val::Bool(b)))),
@@ -518,7 +623,46 @@ fn power(s: &Settings) -> Element<'_, Msg> {
     if let Some(b) = s.battery {
         rows.insert(0, line(p, "Battery", Some(format!("{b}%")), Space::new().into()));
     }
+    let sleep = match s.cfg.sleep_after {
+        0 => "0",
+        1..=15 => "15",
+        16..=30 => "30",
+        _ => "60",
+    };
+    rows.push(line(
+        p,
+        "Sleep after",
+        Some("Without keyboard or mouse use; never during fullscreen video".into()),
+        segmented(p, &[("0", "Never"), ("15", "15 min"), ("30", "30 min"), ("60", "1 hour")], sleep, |v| Msg::Set("sleep_after", Val::Int(v.parse().unwrap_or(0)))),
+    ));
     column![title(p, "Power"), group(p, "Energy", rows)].spacing(22).into()
+}
+
+fn users(_s: &Settings) -> Element<'_, Msg> {
+    let p = _s.p;
+    let login = std::env::var("USER").ok().filter(|u| !u.is_empty()).or_else(|| read("id", &["-un"])).unwrap_or_default();
+    // Full name from the account database (the GECOS field).
+    let full = read("getent", &["passwd", &login])
+        .and_then(|l| l.split(':').nth(4).map(|g| g.split(',').next().unwrap_or("").to_string()))
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| login.clone());
+    let groups = read("id", &["-Gn"]).unwrap_or_default();
+    let admin = login == "root" || groups.split_whitespace().any(|g| g == "wheel" || g == "sudo" || g == "admin");
+    let initial = full.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+    let avatar = super::badge(72.0, p.accent, 9, 0.12, text(initial).size(30).color(p.s1).into());
+    let password = button(text("Change…").size(13)).padding([8, 14]).style(pill(p, false, p.s2, 16.0)).on_press(Msg::Password);
+    column![
+        title(p, "Users"),
+        row![avatar, column![text(full).size(22).color(p.text), text(if admin { "Administrator" } else { "Standard user" }).size(13).color(p.muted)].spacing(4)]
+            .spacing(18)
+            .align_y(Alignment::Center),
+        group(p, "Your account", vec![
+            line(p, "User name", None, text(login).size(14).color(p.muted).into()),
+            line(p, "Password", Some("Opens a terminal to change it".into()), password.into()),
+        ]),
+    ]
+    .spacing(22)
+    .into()
 }
 
 fn time(s: &Settings) -> Element<'_, Msg> {
@@ -575,6 +719,7 @@ fn view(s: &Settings) -> Element<'_, Msg> {
         Section::Keyboard => keyboard(s),
         Section::Power => power(s),
         Section::Time => time(s),
+        Section::Users => users(s),
         Section::About => about_page(s),
     };
     let page = container(scrollable(container(page).padding([24, 32]).max_width(720)).height(Length::Fill)).width(Length::Fill);

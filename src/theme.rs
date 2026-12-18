@@ -23,8 +23,12 @@ pub struct Config {
     pub favorite_wallpapers: Vec<String>,
     /// Bar opacity in percent (0 = fully transparent, 100 = solid).
     pub panel_opacity: u8,
-    /// "top" or "bottom"
+    /// "top", "bottom", "left" or "right"
     pub bar_position: String,
+    /// Bar items at the start (left, or top for a side bar), in order.
+    pub bar_start: Vec<String>,
+    /// Bar items at the end (right, or bottom for a side bar), in order.
+    pub bar_end: Vec<String>,
     /// "s", "m" or "l"
     pub bar_size: String,
     pub battery_percentage: bool,
@@ -38,6 +42,10 @@ pub struct Config {
     pub pointer_speed: f64,
     /// Screen scale; 0 means automatic.
     pub scale: f64,
+    /// What tapping Super alone does: "search" or "none".
+    pub super_action: String,
+    /// Minutes without input before the computer sleeps (0: never).
+    pub sleep_after: u32,
 }
 
 impl Default for Config {
@@ -52,6 +60,8 @@ impl Default for Config {
             panel_opacity: 72,
             bar_position: "top".into(),
             bar_size: "m".into(),
+            bar_start: BAR_START.iter().map(|s| s.to_string()).collect(),
+            bar_end: BAR_END.iter().map(|s| s.to_string()).collect(),
             battery_percentage: true,
             animations: true,
             keyboard_layout: String::new(),
@@ -59,6 +69,8 @@ impl Default for Config {
             tap_to_click: true,
             pointer_speed: 0.0,
             scale: 0.0,
+            super_action: "search".into(),
+            sleep_after: 0,
         }
     }
 }
@@ -115,6 +127,49 @@ impl Config {
         self.bar_position == "bottom"
     }
 
+    /// A bar on the left or right edge.
+    pub fn bar_vertical(&self) -> bool {
+        matches!(self.bar_position.as_str(), "left" | "right")
+    }
+
+    /// Thickness of the bar: its height, or its width when on a side.
+    pub fn bar_thickness(&self) -> u32 {
+        if self.bar_vertical() {
+            self.bar_height() + 4
+        } else {
+            self.bar_height()
+        }
+    }
+
+    /// The bar items on each side, cleaned up: known items only, each once;
+    /// an item missing from both lists goes back to its default side.
+    pub fn bar_layout(&self) -> (Vec<&'static str>, Vec<&'static str>) {
+        let known = |id: &str| BAR_ITEMS.iter().copied().find(|k| *k == id);
+        let mut seen = Vec::new();
+        let mut take = |list: &[String]| -> Vec<&'static str> {
+            list.iter()
+                .filter_map(|id| known(id))
+                .filter(|id| {
+                    let new = !seen.contains(id);
+                    seen.push(*id);
+                    new
+                })
+                .collect()
+        };
+        let mut start = take(&self.bar_start);
+        let mut end = take(&self.bar_end);
+        for id in BAR_ITEMS {
+            if !seen.contains(&id) {
+                if BAR_START.contains(&id) {
+                    start.push(id);
+                } else {
+                    end.push(id);
+                }
+            }
+        }
+        (start, end)
+    }
+
     /// When the settings file was last changed.
     pub fn modified() -> Option<std::time::SystemTime> {
         std::fs::metadata(Self::path()).and_then(|m| m.modified()).ok()
@@ -125,6 +180,22 @@ impl Config {
             .ok()
             .and_then(|s| toml::from_str(&s).ok())
             .unwrap_or_default()
+    }
+}
+
+/// Everything the bar can show.
+pub const BAR_ITEMS: [&str; 5] = ["apps", "workspaces", "music", "status", "power"];
+pub const BAR_START: [&str; 2] = ["apps", "workspaces"];
+pub const BAR_END: [&str; 3] = ["music", "status", "power"];
+
+/// Name of a bar item, for Settings.
+pub fn bar_item_label(id: &str) -> &'static str {
+    match id {
+        "apps" => "Applications",
+        "workspaces" => "Workspaces",
+        "music" => "Music",
+        "status" => "Status and clock",
+        _ => "Power",
     }
 }
 
@@ -212,6 +283,14 @@ mod tests {
     #[test]
     fn hex_round_trip() {
         assert_eq!(Palette::hex_of(hex("#E9B896")), "#E9B896");
+    }
+
+    #[test]
+    fn bar_layout_keeps_every_item_once() {
+        let c: Config = toml::from_str("bar_start = [\"power\", \"apps\", \"apps\", \"nope\"]\nbar_end = [\"status\"]").unwrap();
+        let (start, end) = c.bar_layout();
+        assert_eq!(start, vec!["power", "apps", "workspaces"]);
+        assert_eq!(end, vec!["status", "music"]);
     }
 
     #[test]

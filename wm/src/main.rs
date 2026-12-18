@@ -67,6 +67,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     wallpaper::watch_config(&data.state.loop_handle);
+    wallpaper::watch_idle(&data.state.loop_handle);
     if data.state.theme.scale > 0.0 {
         let scale = data.state.theme.scale;
         data.state.apply_scale(scale);

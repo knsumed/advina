@@ -32,6 +32,7 @@ const BTN_RIGHT: u32 = 0x111;
 impl Wm {
     /// Returns an action the backend must handle itself (switching VT).
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) -> Option<Action> {
+        self.last_input = std::time::Instant::now();
         match event {
             InputEvent::Keyboard { event, .. } => return self.on_key(event.key_code(), event.state(), event.time_msec()),
             InputEvent::PointerMotion { event, .. } => {
@@ -109,9 +110,11 @@ impl Wm {
                     return FilterResult::Intercept(action);
                 }
             } else if is_super && wm.super_alone {
-                // Super tapped alone: open the search bar.
+                // Super tapped alone: open the search bar (unless turned off).
                 wm.super_alone = false;
-                return FilterResult::Intercept(Action::Spawn(vec!["advina".into(), "search".into()]));
+                if wm.theme.super_action == "search" {
+                    return FilterResult::Intercept(Action::Spawn(vec!["advina".into(), "search".into()]));
+                }
             }
             FilterResult::Forward
         });

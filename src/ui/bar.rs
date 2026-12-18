@@ -3,7 +3,7 @@
 use super::{icon, pill};
 use crate::sys;
 use crate::theme::{Config, Palette};
-use iced::widget::{button, container, row, text, Space};
+use iced::widget::{button, column, container, row, text, Space};
 use iced::{Alignment, Element, Length, Subscription, Task};
 use iced_layershell::reexport::Anchor;
 use iced_layershell::settings::{LayerShellSettings, Settings};
@@ -56,11 +56,10 @@ fn update(b: &mut Bar, m: Msg) -> Task<Msg> {
                 let old = std::mem::replace(&mut b.cfg, Config::load());
                 b.p = Palette::from_config(&b.cfg);
                 b.refresh();
-                if old.bar_height() != b.cfg.bar_height() || old.bar_position != b.cfg.bar_position {
-                    let h = b.cfg.bar_height();
+                if old.bar_thickness() != b.cfg.bar_thickness() || old.bar_position != b.cfg.bar_position {
                     return Task::batch([
-                        Task::done(Msg::AnchorSizeChange(anchor(&b.cfg), (0, h))),
-                        Task::done(Msg::ExclusiveZoneChange(h as i32)),
+                        Task::done(Msg::AnchorSizeChange(anchor(&b.cfg), size(&b.cfg))),
+                        Task::done(Msg::ExclusiveZoneChange(b.cfg.bar_thickness() as i32)),
                     ]);
                 }
             }
@@ -77,49 +76,82 @@ fn update(b: &mut Bar, m: Msg) -> Task<Msg> {
 
 fn view(b: &Bar) -> Element<'_, Msg> {
     let p = b.p;
+    let vertical = b.cfg.bar_vertical();
     let round = |content: Element<'static, Msg>, msg: Msg| -> Element<'static, Msg> {
         button(container(content).center(30)).padding(0).width(30).height(30).style(pill(p, false, p.s1, 15.0)).on_press(msg).into()
     };
 
-    let apps = button(row![super::logo(20.0), text("Applications").size(14)].spacing(8).align_y(Alignment::Center))
-        .padding([6, 12])
-        .style(pill(p, false, p.s1, 15.0))
-        .on_press(Msg::Open("search"));
-
-    let dots = row(b.workspaces.iter().map(|&(i, on)| {
-        let w = if on { 22.0 } else { 8.0 };
-        button(Space::new().width(w).height(8))
-            .padding(0)
-            .style(pill(p, on, p.s3, 4.0))
-            .on_press(Msg::Workspace(i))
-            .into()
-    }))
-    .spacing(6)
-    .align_y(Alignment::Center);
-    let dots = container(dots).padding([11, 10]).style(super::card(p.s1, 15.0));
-
-    let mut status = row![icon(super::icon::WIFI, p.text, 16.0), icon(super::icon::SOUND, p.text, 16.0)].spacing(12).align_y(Alignment::Center);
-    if let Some(pct) = b.battery {
-        let mut battery = row![icon(super::icon::BATTERY, p.text, 18.0)].spacing(4).align_y(Alignment::Center);
-        if b.cfg.battery_percentage {
-            battery = battery.push(text(format!("{pct}%")).size(13));
+    let item = |id: &str| -> Element<'_, Msg> {
+        match id {
+            "apps" if vertical => round(super::logo(20.0).into(), Msg::Open("search")),
+            "apps" => button(row![super::logo(20.0), text("Applications").size(14)].spacing(8).align_y(Alignment::Center))
+                .padding([6, 12])
+                .style(pill(p, false, p.s1, 15.0))
+                .on_press(Msg::Open("search"))
+                .into(),
+            "workspaces" => {
+                let dot = |i: u8, on: bool| -> Element<Msg> {
+                    let (w, h) = if on { (22.0, 8.0) } else { (8.0, 8.0) };
+                    let (w, h) = if vertical { (h, w) } else { (w, h) };
+                    button(Space::new().width(w).height(h)).padding(0).style(pill(p, on, p.s3, 4.0)).on_press(Msg::Workspace(i)).into()
+                };
+                let dots: Element<Msg> = if vertical {
+                    column(b.workspaces.iter().map(|&(i, on)| dot(i, on))).spacing(6).align_x(Alignment::Center).into()
+                } else {
+                    row(b.workspaces.iter().map(|&(i, on)| dot(i, on))).spacing(6).align_y(Alignment::Center).into()
+                };
+                container(dots).padding(if vertical { [10, 11] } else { [11, 10] }).style(super::card(p.s1, 15.0)).into()
+            }
+            "music" => round(icon(super::icon::MUSIC, p.text, 16.0).into(), Msg::Open("music")),
+            "status" => {
+                let battery = b.battery.map(|pct| {
+                    let mut r = row![icon(super::icon::BATTERY, p.text, 18.0)].spacing(4).align_y(Alignment::Center);
+                    if b.cfg.battery_percentage && !vertical {
+                        r = r.push(text(format!("{pct}%")).size(13));
+                    }
+                    r
+                });
+                let content: Element<Msg> = if vertical {
+                    // Hours over minutes, to fit the narrow bar.
+                    let (h, m) = b.time.split_once(':').unwrap_or((&b.time, ""));
+                    let mut c = column![icon(super::icon::WIFI, p.text, 16.0), icon(super::icon::SOUND, p.text, 16.0)].spacing(10).align_x(Alignment::Center);
+                    if let Some(bat) = battery {
+                        c = c.push(bat);
+                    }
+                    let m = m.split_whitespace().next().unwrap_or("");
+                    c.push(column![text(h.to_string()).size(13), text(m.to_string()).size(13)].align_x(Alignment::Center)).into()
+                } else {
+                    let mut r = row![icon(super::icon::WIFI, p.text, 16.0), icon(super::icon::SOUND, p.text, 16.0)].spacing(12).align_y(Alignment::Center);
+                    if let Some(bat) = battery {
+                        r = r.push(bat);
+                    }
+                    r.push(text(b.time.clone()).size(14)).into()
+                };
+                button(content).padding(if vertical { [12, 6] } else { [6, 14] }).style(pill(p, false, p.s1, 15.0)).on_press(Msg::Open("panel")).into()
+            }
+            _ => round(icon(super::icon::POWER, p.text, 16.0).into(), Msg::Open("power")),
         }
-        status = status.push(battery);
-    }
-    status = status.push(text(b.time.clone()).size(14));
-    let status = button(status).padding([6, 14]).style(pill(p, false, p.s1, 15.0)).on_press(Msg::Open("panel"));
+    };
 
-    let content = row![
-        apps,
-        dots,
-        Space::new().width(Length::Fill),
-        round(icon(super::icon::MUSIC, p.text, 16.0).into(), Msg::Open("music")),
-        status,
-        round(icon(super::icon::POWER, p.text, 16.0).into(), Msg::Open("power")),
-    ]
-    .spacing(8)
-    .padding([5, 12])
-    .align_y(Alignment::Center);
+    let (start, end) = b.cfg.bar_layout();
+    let content: Element<Msg> = if vertical {
+        column(start.iter().map(|id| item(id)))
+            .push(Space::new().height(Length::Fill))
+            .extend(end.iter().map(|id| item(id)))
+            .spacing(8)
+            .padding([12, 5])
+            .align_x(Alignment::Center)
+            .width(Length::Fill)
+            .into()
+    } else {
+        row(start.iter().map(|id| item(id)))
+            .push(Space::new().width(Length::Fill))
+            .extend(end.iter().map(|id| item(id)))
+            .spacing(8)
+            .padding([5, 12])
+            .align_y(Alignment::Center)
+            .into()
+    };
 
     container(content)
         .width(Length::Fill)
@@ -136,13 +168,26 @@ fn subscription(_: &Bar) -> Subscription<Msg> {
 }
 
 fn anchor(cfg: &Config) -> Anchor {
-    let edge = if cfg.bar_at_bottom() { Anchor::Bottom } else { Anchor::Top };
-    edge | Anchor::Left | Anchor::Right
+    match cfg.bar_position.as_str() {
+        "bottom" => Anchor::Bottom | Anchor::Left | Anchor::Right,
+        "left" => Anchor::Left | Anchor::Top | Anchor::Bottom,
+        "right" => Anchor::Right | Anchor::Top | Anchor::Bottom,
+        _ => Anchor::Top | Anchor::Left | Anchor::Right,
+    }
+}
+
+/// Layer size: (0, height) along the top or bottom, (width, 0) on a side.
+fn size(cfg: &Config) -> (u32, u32) {
+    if cfg.bar_vertical() {
+        (cfg.bar_thickness(), 0)
+    } else {
+        (0, cfg.bar_thickness())
+    }
 }
 
 pub fn run() -> Result<(), iced_layershell::Error> {
     let cfg = Config::load();
-    let (font, height) = (cfg.font.clone(), cfg.bar_height());
+    let font = cfg.font.clone();
     iced_layershell::application(Bar::new, || "advina-bar".to_string(), update, view)
         .style(super::transparent_bg)
         .subscription(subscription)
@@ -151,8 +196,8 @@ pub fn run() -> Result<(), iced_layershell::Error> {
             antialiasing: true,
             layer_settings: LayerShellSettings {
                 anchor: anchor(&cfg),
-                size: Some((0, height)),
-                exclusive_zone: height as i32,
+                size: Some(size(&cfg)),
+                exclusive_zone: cfg.bar_thickness() as i32,
                 keyboard_interactivity: iced_layershell::reexport::KeyboardInteractivity::None,
                 ..Default::default()
             },

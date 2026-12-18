@@ -15,6 +15,8 @@ struct Config {
     tap_to_click: bool,
     pointer_speed: f64,
     scale: f64,
+    super_action: String,
+    sleep_after: u32,
 }
 
 impl Default for Config {
@@ -30,6 +32,8 @@ impl Default for Config {
             tap_to_click: true,
             pointer_speed: 0.0,
             scale: 0.0,
+            super_action: "search".into(),
+            sleep_after: 0,
         }
     }
 }
@@ -63,6 +67,10 @@ pub struct Theme {
     pub pointer_speed: f64,
     /// Screen scale; 0 means automatic.
     pub scale: f64,
+    /// What tapping Super alone does: "search" or "none".
+    pub super_action: String,
+    /// Minutes without input before the computer sleeps (0: never).
+    pub sleep_after: u32,
 }
 
 fn hex(s: &str) -> Rgba {
@@ -122,6 +130,8 @@ impl Theme {
             tap_to_click: cfg.tap_to_click,
             pointer_speed: cfg.pointer_speed.clamp(-1.0, 1.0),
             scale: if (0.5..=4.0).contains(&cfg.scale) { cfg.scale } else { 0.0 },
+            super_action: cfg.super_action,
+            sleep_after: cfg.sleep_after,
         }
     }
 

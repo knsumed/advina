@@ -102,10 +102,12 @@ couleurs, fond d'écran, barre (position et transparence), puis montre les
 raccourcis. Tout s'applique en direct.
 
 **Réglages** (Super+H) : Apparence (accent, fond, fond d'écran, police,
-animations), Barre (haut/bas, taille, **transparence**, horloge, batterie),
-Affichage (échelle, luminosité, mode nuit), Son, Connexions (Wi-Fi,
-Bluetooth), Clavier et souris (disposition, vitesse, défilement naturel,
-toucher pour cliquer, raccourcis), Énergie, Date et heure, À propos.
+animations), Barre (haut/bas/gauche/droite, taille, **transparence**, ordre
+et côté des icônes, horloge, batterie), Affichage (échelle, luminosité, mode
+nuit), Son (volume, sortie audio), Connexions (Wi-Fi, Bluetooth), Clavier et
+souris (disposition, touche Super, vitesse, défilement naturel, toucher pour
+cliquer, raccourcis), Énergie (mode, mise en veille automatique), Date et
+heure, Utilisateurs, À propos.
 
 ## Fond d'écran
 

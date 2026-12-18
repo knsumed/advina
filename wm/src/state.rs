@@ -58,6 +58,8 @@ pub struct Wm {
     pub needs_redraw: bool,
     /// Super was pressed and nothing else yet: releasing it opens search.
     pub super_alone: bool,
+    /// Last keyboard or pointer activity, for sleeping when idle.
+    pub last_input: Instant,
     /// Minimized windows: (window, place, workspace).
     pub minimized: Vec<(Window, Point<i32, Logical>, usize)>,
     /// New windows to focus as soon as they show their first frame.
@@ -128,6 +130,7 @@ impl Wm {
             hidden: (0..WORKSPACES).map(|_| Hidden::default()).collect(),
             needs_redraw: true,
             super_alone: false,
+            last_input: Instant::now(),
             minimized: Vec::new(),
             pending_focus: Vec::new(),
             theme,

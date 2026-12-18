@@ -60,6 +60,43 @@ pub fn set_volume(pct: u8) {
     spawn("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "0"]);
 }
 
+/// Audio outputs as (id, name, is_default), from `wpctl status`.
+pub fn sinks() -> Vec<(u32, String, bool)> {
+    run("wpctl", &["status"]).map(|s| parse_sinks(&s)).unwrap_or_default()
+}
+
+pub fn parse_sinks(status: &str) -> Vec<(u32, String, bool)> {
+    let mut out = Vec::new();
+    let mut in_audio = false;
+    let mut in_sinks = false;
+    for line in status.lines() {
+        if !line.starts_with(' ') && !line.starts_with('\u{2502}') && !line.trim().is_empty() {
+            in_audio = line.trim() == "Audio";
+            in_sinks = false;
+            continue;
+        }
+        let body = line.trim_start_matches([' ', '\u{2502}', '\u{251c}', '\u{2514}', '\u{2500}']).trim_end();
+        if body.ends_with(':') {
+            in_sinks = in_audio && body == "Sinks:";
+            continue;
+        }
+        if !in_sinks || body.is_empty() {
+            continue;
+        }
+        let default = body.starts_with('*');
+        let body = body.trim_start_matches('*').trim();
+        let Some((id, rest)) = body.split_once('.') else { continue };
+        let Ok(id) = id.trim().parse::<u32>() else { continue };
+        let name = rest.split(" [").next().unwrap_or(rest).trim().to_string();
+        out.push((id, name, default));
+    }
+    out
+}
+
+pub fn set_default_sink(id: u32) {
+    spawn("wpctl", &["set-default", &id.to_string()]);
+}
+
 pub fn toggle_mute() {
     spawn("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]);
 }
@@ -358,6 +395,12 @@ mod tests {
     #[test]
     fn brightnessctl() {
         assert_eq!(parse_brightnessctl("intel_backlight,backlight,48000,50%,96000"), Some(50));
+    }
+
+    #[test]
+    fn wpctl_sinks() {
+        let status = "PipeWire 'pipewire-0' [1.0.0]\n \u{2514}\u{2500} Clients:\n        31. wireplumber\n\nAudio\n \u{251c}\u{2500} Devices:\n \u{2502}      42. Built-in Audio                      [alsa]\n \u{2502}  \n \u{251c}\u{2500} Sinks:\n \u{2502}  *   46. Built-in Audio Analog Stereo        [vol: 0.40]\n \u{2502}      52. HDMI Output                         [vol: 1.00]\n \u{2502}  \n \u{251c}\u{2500} Sources:\n \u{2502}      47. Microphone                          [vol: 1.00]\n\nVideo\n \u{251c}\u{2500} Sinks:\n \u{2502}      60. Not audio\n";
+        assert_eq!(parse_sinks(status), vec![(46, "Built-in Audio Analog Stereo".to_string(), true), (52, "HDMI Output".to_string(), false)]);
     }
 
     #[test]
