@@ -1,0 +1,41 @@
+# Maintainer: advina contributors
+pkgname=advina
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Minimalist rounded desktop shell for niri"
+arch=('x86_64' 'aarch64')
+url="https://github.com/knsumed/advina"
+license=('MIT' 'OFL-1.1')
+depends=('niri' 'wayland' 'libxkbcommon' 'libglvnd' 'gcc-libs' 'glibc')
+makedepends=('cargo' 'git' 'make' 'curl')
+optdepends=(
+  'pipewire: sound'
+  'wireplumber: sound (wpctl)'
+  'brightnessctl: screen brightness'
+  'networkmanager: Wi-Fi'
+  'bluez-utils: Bluetooth'
+  'playerctl: music controls'
+  'power-profiles-daemon: power modes'
+  'wlsunset: night light'
+  'cliphist: clipboard history'
+  'wl-clipboard: clipboard history'
+  'swaylock: screen lock'
+  'swayidle: screen lock'
+  'foot: terminal'
+  'xdg-utils: open the settings file'
+  'keyd: open search by tapping Super alone'
+)
+options=('!debug')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  make all
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  make install DESTDIR="$pkgdir" PREFIX=/usr
+}

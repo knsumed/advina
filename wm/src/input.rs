@@ -1,0 +1,230 @@
+//! Keyboard and mouse: shortcuts first, then the focused app.
+
+use smithay::{
+    backend::input::{
+        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent, KeyState,
+        KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+    },
+    desktop::{layer_map_for_output, WindowSurfaceType},
+    input::{
+        keyboard::{keysyms, FilterResult},
+        pointer::{AxisFrame, ButtonEvent, Focus, GrabStartData, MotionEvent, RelativeMotionEvent},
+    },
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::{Logical, Point, SERIAL_COUNTER},
+    wayland::shell::wlr_layer::{KeyboardInteractivity, Layer},
+};
+
+use crate::{
+    actions::{shortcut, Action},
+    grabs::{MoveSurfaceGrab, ResizeSurfaceGrab},
+    state::Wm,
+};
+
+const BTN_LEFT: u32 = 0x110;
+const BTN_RIGHT: u32 = 0x111;
+
+impl Wm {
+    /// Returns an action the backend must handle itself (switching VT).
+    pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) -> Option<Action> {
+        match event {
+            InputEvent::Keyboard { event, .. } => return self.on_key(event.key_code(), event.state(), event.time_msec()),
+            InputEvent::PointerMotion { event, .. } => {
+                let pointer = self.seat.get_pointer().unwrap();
+                let mut pos = pointer.current_location() + event.delta();
+                pos = self.clamp_to_outputs(pos);
+                self.pointer_to(pos, event.time_msec());
+                let under = self.surface_under(pos);
+                pointer.relative_motion(
+                    self,
+                    under,
+                    &RelativeMotionEvent { delta: event.delta(), delta_unaccel: event.delta_unaccel(), utime: event.time() },
+                );
+                pointer.frame(self);
+            }
+            InputEvent::PointerMotionAbsolute { event, .. } => {
+                let Some(output) = self.output() else { return None };
+                let geo = self.space.output_geometry(&output).unwrap();
+                let pos = event.position_transformed(geo.size) + geo.loc.to_f64();
+                self.pointer_to(pos, event.time_msec());
+                self.seat.get_pointer().unwrap().frame(self);
+            }
+            InputEvent::PointerButton { event, .. } => self.on_button(event.button_code(), event.state(), event.time_msec()),
+            InputEvent::PointerAxis { event, .. } => {
+                let source = event.source();
+                let h = event.amount(Axis::Horizontal).unwrap_or_else(|| event.amount_v120(Axis::Horizontal).unwrap_or(0.0) * 15.0 / 120.);
+                let v = event.amount(Axis::Vertical).unwrap_or_else(|| event.amount_v120(Axis::Vertical).unwrap_or(0.0) * 15.0 / 120.);
+                let mut frame = AxisFrame::new(event.time_msec()).source(source);
+                if h != 0.0 {
+                    frame = frame.value(Axis::Horizontal, h);
+                    if let Some(d) = event.amount_v120(Axis::Horizontal) {
+                        frame = frame.v120(Axis::Horizontal, d as i32);
+                    }
+                }
+                if v != 0.0 {
+                    frame = frame.value(Axis::Vertical, v);
+                    if let Some(d) = event.amount_v120(Axis::Vertical) {
+                        frame = frame.v120(Axis::Vertical, d as i32);
+                    }
+                }
+                if source == AxisSource::Finger {
+                    if event.amount(Axis::Horizontal) == Some(0.0) {
+                        frame = frame.stop(Axis::Horizontal);
+                    }
+                    if event.amount(Axis::Vertical) == Some(0.0) {
+                        frame = frame.stop(Axis::Vertical);
+                    }
+                }
+                let pointer = self.seat.get_pointer().unwrap();
+                pointer.axis(self, frame);
+                pointer.frame(self);
+            }
+            _ => {}
+        }
+        None
+    }
+
+    fn on_key(&mut self, code: smithay::backend::input::Keycode, state: KeyState, time: u32) -> Option<Action> {
+        let serial = SERIAL_COUNTER.next_serial();
+        let keyboard = self.seat.get_keyboard().unwrap();
+        let action = keyboard.input::<Action, _>(self, code, state, serial, time, |wm, mods, handle| {
+            let sym = handle.modified_sym();
+            let raw = sym.raw();
+            let is_super = raw == keysyms::KEY_Super_L || raw == keysyms::KEY_Super_R;
+            if state == KeyState::Pressed {
+                if is_super {
+                    wm.super_alone = true;
+                    return FilterResult::Forward;
+                }
+                wm.super_alone = false;
+                // Look at both the shifted and unshifted symbol of the key.
+                let found = shortcut(mods, sym).or_else(|| handle.raw_syms().iter().find_map(|s| shortcut(mods, *s)));
+                if let Some(action) = found {
+                    return FilterResult::Intercept(action);
+                }
+            } else if is_super && wm.super_alone {
+                // Super tapped alone: open the search bar.
+                wm.super_alone = false;
+                return FilterResult::Intercept(Action::Spawn(vec!["advina".into(), "search".into()]));
+            }
+            FilterResult::Forward
+        });
+        match action {
+            Some(Action::Vt(n)) => return Some(Action::Vt(n)),
+            Some(a) => self.run(a),
+            None => {}
+        }
+        None
+    }
+
+    fn on_button(&mut self, button: u32, state: ButtonState, time: u32) {
+        let pointer = self.seat.get_pointer().unwrap();
+        let keyboard = self.seat.get_keyboard().unwrap();
+        let serial = SERIAL_COUNTER.next_serial();
+        self.super_alone = false;
+        let pos = pointer.current_location();
+
+        if state == ButtonState::Pressed && !pointer.is_grabbed() {
+            // A click on a layer that wants the keyboard (search, panel) focuses it.
+            if let Some(surface) = self.layer_wanting_focus_at(pos) {
+                keyboard.set_focus(self, Some(surface), serial);
+            } else if let Some((window, loc)) = self.space.element_under(pos).map(|(w, l)| (w.clone(), l)) {
+                self.focus_window(Some(window.clone()));
+                // Super + drag moves, Super + right drag resizes.
+                if keyboard.modifier_state().logo {
+                    pointer.button(self, &ButtonEvent { button, state, serial, time });
+                    let start = GrabStartData { focus: None, button, location: pos };
+                    if button == BTN_LEFT {
+                        let grab = MoveSurfaceGrab { start_data: start, window, initial_window_location: loc };
+                        pointer.set_grab(self, grab, serial, Focus::Clear);
+                    } else if button == BTN_RIGHT {
+                        let rect = smithay::utils::Rectangle::new(loc, window.geometry().size);
+                        let grab = ResizeSurfaceGrab::start(start, window, crate::grabs::resize_grab::ResizeEdge::BOTTOM_RIGHT, rect);
+                        pointer.set_grab(self, grab, serial, Focus::Clear);
+                    }
+                    pointer.frame(self);
+                    return;
+                }
+            } else if self.surface_under(pos).is_none() {
+                self.focus_window(None);
+            }
+        }
+        pointer.button(self, &ButtonEvent { button, state, serial, time });
+        pointer.frame(self);
+    }
+
+    fn layer_wanting_focus_at(&self, pos: Point<f64, Logical>) -> Option<WlSurface> {
+        let output = self.space.output_under(pos).next()?;
+        let geo = self.space.output_geometry(output)?;
+        let map = layer_map_for_output(output);
+        for layer in [Layer::Overlay, Layer::Top] {
+            if let Some(l) = map.layer_under(layer, pos - geo.loc.to_f64()) {
+                if l.can_receive_keyboard_focus() {
+                    return Some(l.wl_surface().clone());
+                }
+                return None;
+            }
+        }
+        None
+    }
+
+    /// Give the keyboard to a layer surface that asks for it exclusively
+    /// (the search bar), or back to the top window when it goes away.
+    pub fn update_layer_focus(&mut self) {
+        let Some(output) = self.output() else { return };
+        let exclusive = {
+            let map = layer_map_for_output(&output);
+            let found = map
+                .layers()
+                .rev()
+                .find(|l| {
+                    matches!(l.layer(), Layer::Top | Layer::Overlay)
+                        && l.cached_state().keyboard_interactivity == KeyboardInteractivity::Exclusive
+                })
+                .map(|l| l.wl_surface().clone());
+            found
+        };
+        let keyboard = self.seat.get_keyboard().unwrap();
+        let current = keyboard.current_focus();
+        match exclusive {
+            Some(s) if current.as_ref() != Some(&s) => {
+                keyboard.set_focus(self, Some(s), SERIAL_COUNTER.next_serial());
+            }
+            Some(_) => {}
+            None => {
+                // Focus on a surface that no longer exists, or on nothing: back to the top window.
+                let alive = current.as_ref().map(|s| {
+                    self.window_for_surface(s).is_some() || layer_map_for_output(&output).layer_for_surface(s, WindowSurfaceType::TOPLEVEL).is_some()
+                });
+                if alive != Some(true) {
+                    let top = self.top_window();
+                    self.focus_window(top);
+                }
+            }
+        }
+    }
+
+    fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
+        let serial = SERIAL_COUNTER.next_serial();
+        let pointer = self.seat.get_pointer().unwrap();
+        let under = self.surface_under(pos);
+        pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
+        self.redraw();
+    }
+
+    fn clamp_to_outputs(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+        let mut best = pos;
+        let mut best_dist = f64::MAX;
+        for o in self.space.outputs() {
+            let Some(g) = self.space.output_geometry(o) else { continue };
+            let x = pos.x.clamp(g.loc.x as f64, (g.loc.x + g.size.w - 1) as f64);
+            let y = pos.y.clamp(g.loc.y as f64, (g.loc.y + g.size.h - 1) as f64);
+            let d = (x - pos.x).powi(2) + (y - pos.y).powi(2);
+            if d < best_dist {
+                best_dist = d;
+                best = (x, y).into();
+            }
+        }
+        best
+    }
+}

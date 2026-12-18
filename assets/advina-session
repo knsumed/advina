@@ -1,0 +1,19 @@
+#!/bin/sh
+# Starts the advina desktop: niri with advina's configuration.
+# Your own copy, if you made one, wins over the default:
+#   ~/.config/advina/niri.kdl
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}/advina/niri.kdl"
+if [ ! -f "$cfg" ]; then
+    for dir in /usr/share/advina /usr/local/share/advina; do
+        if [ -f "$dir/niri/config.kdl" ]; then
+            cfg="$dir/niri/config.kdl"
+            break
+        fi
+    done
+fi
+export NIRI_CONFIG="$cfg"
+export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-niri}"
+if command -v niri-session >/dev/null 2>&1; then
+    exec niri-session
+fi
+exec niri --session

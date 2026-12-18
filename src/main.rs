@@ -6,6 +6,7 @@
 //!   advina search   app search (Super key)
 //!   advina music    music player
 //!   advina power    sleep / restart / shut down
+//!   advina settings open the settings file
 
 mod apps;
 mod sys;
@@ -13,7 +14,7 @@ mod theme;
 mod ui;
 
 fn usage() {
-    eprintln!("usage: advina <bar|panel|search|music|power>");
+    eprintln!("usage: advina <bar|panel|search|music|power|settings>");
 }
 
 fn main() {
@@ -32,6 +33,10 @@ fn main() {
         "search" => ui::search::run(),
         "music" => ui::music::run(),
         "power" => ui::power::run(),
+        "settings" => {
+            theme::Config::open_in_editor();
+            Ok(())
+        }
         "-h" | "--help" | "help" => {
             usage();
             Ok(())

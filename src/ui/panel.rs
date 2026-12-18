@@ -116,8 +116,7 @@ fn update(s: &mut Panel, m: Msg) -> Task<Msg> {
         }
         Msg::Settings => {
             // No Settings app yet: open the config file in the user's editor.
-            let path = Config::path();
-            sys::spawn("xdg-open", &[&path.to_string_lossy()]);
+            Config::open_in_editor();
             sys::quit("panel")
         }
         Msg::Lock => {

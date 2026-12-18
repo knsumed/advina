@@ -160,18 +160,7 @@ install_niri_config() {
 install_advina_config() {
     local dest="$CONFIG_DIR/advina/config.toml"
     mkdir -p "$CONFIG_DIR/advina"
-    [ -f "$dest" ] && return
-    cat >"$dest" <<'EOF'
-# advina settings. Changes apply the next time a panel opens
-# (restart the bar with: pkill -f "advina bar"; advina bar &).
-
-# peach, sky, mint, lilac, rose or butter
-accent = "peach"
-# brown, slate, forest, plum, wine or graphite
-background = "brown"
-font = "Outfit"
-clock_24h = true
-EOF
+    [ -f "$dest" ] || cp "$SRC_DIR/assets/config.toml" "$dest"
 }
 
 install_keyd() {

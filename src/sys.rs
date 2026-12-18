@@ -154,7 +154,9 @@ pub fn power_action(a: &str) {
         "restart" => spawn("systemctl", &["reboot"]),
         "shutdown" => spawn("systemctl", &["poweroff"]),
         "lock" => spawn("loginctl", &["lock-session"]),
-        "logout" => spawn("niri", &["msg", "action", "quit", "--skip-confirmation"]),
+        "logout" => {
+            let _ = wm("quit");
+        }
         _ => {}
     }
 }
@@ -192,39 +194,42 @@ pub fn player(cmd: &str) {
     spawn("playerctl", &[cmd]);
 }
 
-// ---------- workspaces (niri IPC)
+// ---------- workspaces (advina-wm socket)
 
-/// Returns (index, is_active) for each workspace on the focused output.
+/// Send one command to the compositor and return its answer.
+pub fn wm(cmd: &str) -> Option<String> {
+    use std::io::{Read, Write};
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let mut s = std::os::unix::net::UnixStream::connect(dir.join("advina-wm.sock")).ok()?;
+    s.set_read_timeout(Some(std::time::Duration::from_millis(300))).ok()?;
+    s.write_all(format!("{cmd}\n").as_bytes()).ok()?;
+    let mut out = String::new();
+    s.read_to_string(&mut out).ok()?;
+    Some(out)
+}
+
+/// Returns (number, is_current) for each workspace.
 pub fn workspaces() -> Vec<(u8, bool)> {
-    let Some(out) = run("niri", &["msg", "--json", "workspaces"]) else {
-        return vec![(1, true), (2, false), (3, false), (4, false)];
-    };
-    parse_workspaces(&out)
-}
-
-/// Very small parser for `niri msg --json workspaces`, so we do not need a JSON crate.
-pub fn parse_workspaces(json: &str) -> Vec<(u8, bool)> {
-    let mut v = Vec::new();
-    for obj in json.split('}') {
-        let idx = field(obj, "\"idx\":").and_then(|s| s.parse::<u8>().ok());
-        let active = field(obj, "\"is_active\":").map(|s| s == "true");
-        if let (Some(i), Some(a)) = (idx, active) {
-            v.push((i, a));
-        }
+    match wm("workspaces") {
+        Some(out) => parse_workspaces(&out),
+        None => vec![(1, true), (2, false), (3, false), (4, false)],
     }
-    v.sort_by_key(|x| x.0);
-    v.dedup_by_key(|x| x.0);
-    v
 }
 
-fn field<'a>(obj: &'a str, key: &str) -> Option<&'a str> {
-    let rest = &obj[obj.find(key)? + key.len()..];
-    let end = rest.find([',', '}']).unwrap_or(rest.len());
-    Some(rest[..end].trim())
+/// Parses the "<n> <current> <busy>" lines from advina-wm.
+pub fn parse_workspaces(text: &str) -> Vec<(u8, bool)> {
+    text.lines()
+        .filter_map(|l| {
+            let mut it = l.split_whitespace();
+            let n = it.next()?.parse::<u8>().ok()?;
+            let current = it.next()? == "1";
+            Some((n, current))
+        })
+        .collect()
 }
 
 pub fn focus_workspace(i: u8) {
-    spawn("niri", &["msg", "action", "focus-workspace", &i.to_string()]);
+    let _ = wm(&format!("workspace {i}"));
 }
 
 // ---------- one instance per popup
@@ -341,8 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn niri_workspaces() {
-        let j = r#"[{"id":3,"idx":2,"name":null,"output":"eDP-1","is_active":false,"is_focused":false,"active_window_id":null},{"id":1,"idx":1,"name":null,"output":"eDP-1","is_active":true,"is_focused":true,"active_window_id":7}]"#;
-        assert_eq!(parse_workspaces(j), vec![(1, true), (2, false)]);
+    fn wm_workspaces() {
+        assert_eq!(parse_workspaces("1 0 1\n2 1 0\nerror\n"), vec![(1, false), (2, true)]);
     }
 }

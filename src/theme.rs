@@ -40,6 +40,18 @@ impl Config {
         base.join("advina").join("config.toml")
     }
 
+    /// Create the settings file from the defaults if needed, then open it.
+    pub fn open_in_editor() {
+        let path = Self::path();
+        if !path.exists() {
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&path, include_str!("../assets/config.toml"));
+        }
+        crate::sys::spawn("xdg-open", &[&path.to_string_lossy()]);
+    }
+
     pub fn load() -> Self {
         std::fs::read_to_string(Self::path())
             .ok()

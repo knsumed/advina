@@ -65,7 +65,7 @@ binds {
     Mod+A { toggle-overview; }
     Mod+Q { close-window; }
     Alt+F4 { close-window; }
-    Mod+H { spawn "sh" "-c" "xdg-open \"${XDG_CONFIG_HOME:-$HOME/.config}/advina/config.toml\""; }
+    Mod+H { spawn "advina" "settings"; }
 
     // Region screenshot (niri's own selection tool).
     Ctrl+Shift+S { screenshot; }

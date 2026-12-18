@@ -1,0 +1,9 @@
+# advina settings. Copy this file to ~/.config/advina/config.toml to change it.
+# Changes apply the next time a panel opens.
+
+# peach, sky, mint, lilac, rose or butter
+accent = "peach"
+# brown, slate, forest, plum, wine or graphite
+background = "brown"
+font = "Outfit"
+clock_24h = true
