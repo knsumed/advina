@@ -1,0 +1,264 @@
+//! Quick panel, opened from the status pill: clock, quick toggles, sliders,
+//! power mode, clipboard history and shortcuts to settings / lock.
+
+use super::{badge, icon, pill, popup_settings};
+use crate::sys;
+use crate::theme::{Config, Palette};
+use iced::widget::{button, column, container, row, scrollable, slider, text, Space};
+use iced::{Alignment, Background, Border, Color, Element, Length, Subscription, Task};
+use iced_layershell::reexport::{Anchor, KeyboardInteractivity};
+use iced_layershell::to_layer_message;
+use std::time::Duration;
+
+struct Panel {
+    cfg: Config,
+    p: Palette,
+    wifi: Option<bool>,
+    ssid: Option<String>,
+    bt: Option<bool>,
+    night: bool,
+    volume: Option<(u8, bool)>,
+    brightness: Option<u8>,
+    profile: Option<String>,
+    clips: Vec<(String, String)>,
+    confirm_lock: bool,
+}
+
+#[to_layer_message]
+#[derive(Debug, Clone)]
+enum Msg {
+    Tick,
+    Wifi,
+    Bt,
+    Night,
+    Mute,
+    Volume(u8),
+    Brightness(u8),
+    Profile(&'static str),
+    Clip(usize),
+    Settings,
+    Lock,
+    Key(iced::keyboard::Event),
+}
+
+impl Panel {
+    fn new() -> Self {
+        let cfg = Config::load();
+        let mut s = Panel {
+            p: Palette::from_config(&cfg),
+            cfg,
+            wifi: None,
+            ssid: None,
+            bt: None,
+            night: false,
+            volume: None,
+            brightness: None,
+            profile: None,
+            clips: vec![],
+            confirm_lock: false,
+        };
+        s.refresh();
+        s
+    }
+
+    fn refresh(&mut self) {
+        self.wifi = sys::wifi_on();
+        self.ssid = sys::wifi_ssid();
+        self.bt = sys::bluetooth_on();
+        self.night = sys::night_on();
+        self.volume = sys::volume();
+        self.brightness = sys::brightness();
+        self.profile = sys::power_profile();
+        self.clips = sys::clipboard(4);
+    }
+}
+
+fn update(s: &mut Panel, m: Msg) -> Task<Msg> {
+    match m {
+        Msg::Tick => s.refresh(),
+        Msg::Wifi => {
+            let on = !s.wifi.unwrap_or(false);
+            sys::set_wifi(on);
+            s.wifi = Some(on);
+        }
+        Msg::Bt => {
+            let on = !s.bt.unwrap_or(false);
+            sys::set_bluetooth(on);
+            s.bt = Some(on);
+        }
+        Msg::Night => {
+            s.night = !s.night;
+            sys::set_night(s.night);
+        }
+        Msg::Mute => {
+            sys::toggle_mute();
+            if let Some(v) = &mut s.volume {
+                v.1 = !v.1;
+            }
+        }
+        Msg::Volume(v) => {
+            sys::set_volume(v);
+            s.volume = Some((v, false));
+        }
+        Msg::Brightness(v) => {
+            sys::set_brightness(v);
+            s.brightness = Some(v);
+        }
+        Msg::Profile(name) => {
+            sys::set_power_profile(name);
+            s.profile = Some(name.to_string());
+        }
+        Msg::Clip(i) => {
+            if let Some((line, _)) = s.clips.get(i) {
+                sys::clipboard_copy(line);
+            }
+            sys::quit("panel")
+        }
+        Msg::Settings => {
+            // No Settings app yet: open the config file in the user's editor.
+            let path = Config::path();
+            sys::spawn("xdg-open", &[&path.to_string_lossy()]);
+            sys::quit("panel")
+        }
+        Msg::Lock => {
+            if s.confirm_lock {
+                sys::power_action("lock");
+                sys::quit("panel")
+            }
+            s.confirm_lock = true;
+        }
+        Msg::Key(e) if super::escape_closes(&e) => sys::quit("panel"),
+        _ => {}
+    }
+    Task::none()
+}
+
+fn tile<'a>(p: Palette, path: &'static str, label: &'a str, sub: String, on: bool, msg: Msg) -> Element<'a, Msg> {
+    let fg = if on { p.s1 } else { p.text };
+    button(
+        column![
+            badge(44.0, if on { p.accent } else { p.s2 }, 9, 0.13, icon(path, fg, 20.0).into()),
+            text(label).size(13),
+            text(sub).size(11).color(p.muted),
+        ]
+        .spacing(4)
+        .align_x(Alignment::Center),
+    )
+    .width(Length::Fill)
+    .padding([10, 4])
+    .style(pill(p, false, p.s1, 22.0))
+    .on_press(msg)
+    .into()
+}
+
+fn slider_row<'a>(p: Palette, path: &'static str, value: u8, msg: fn(u8) -> Msg, click: Option<Msg>) -> Element<'a, Msg> {
+    let ic = button(container(icon(path, p.text, 18.0)).center(34)).padding(0).width(34).height(34).style(pill(p, false, p.s2, 17.0));
+    let ic = match click {
+        Some(m) => ic.on_press(m),
+        None => ic,
+    };
+    let sl = slider(0..=100u8, value, msg).height(28).style(move |_, _| slider::Style {
+        rail: slider::Rail {
+            backgrounds: (Background::Color(p.accent), Background::Color(p.s2)),
+            width: 8.0,
+            border: Border { radius: 4.0.into(), ..Border::default() },
+        },
+        handle: slider::Handle {
+            shape: slider::HandleShape::Circle { radius: 9.0 },
+            background: Background::Color(p.text),
+            border_width: 0.0,
+            border_color: Color::TRANSPARENT,
+        },
+    });
+    row![ic, sl, text(format!("{value}%")).size(12).color(p.muted).width(36)].spacing(10).align_y(Alignment::Center).into()
+}
+
+fn view(s: &Panel) -> Element<'_, Msg> {
+    let p = s.p;
+    let now = chrono::Local::now();
+    let time = if s.cfg.clock_24h { now.format("%H:%M").to_string() } else { now.format("%-I:%M").to_string() };
+    let header = row![
+        badge(92.0, p.accent, 12, 0.1, text(time).size(22).color(p.s1).into()),
+        column![text(now.format("%A").to_string()).size(20), text(now.format("%-d %B").to_string()).size(14).color(p.muted)].spacing(2),
+    ]
+    .spacing(16)
+    .align_y(Alignment::Center);
+
+    let onoff = |v: Option<bool>| match v {
+        Some(true) => "On".to_string(),
+        Some(false) => "Off".to_string(),
+        None => "—".to_string(),
+    };
+    let wifi_sub = if s.wifi == Some(true) { s.ssid.clone().unwrap_or_else(|| "On".into()) } else { onoff(s.wifi) };
+    let muted = s.volume.map(|v| v.1).unwrap_or(false);
+    let tiles = row![
+        tile(p, super::icon::WIFI, "Wi-Fi", wifi_sub, s.wifi == Some(true), Msg::Wifi),
+        tile(p, super::icon::BT, "Bluetooth", onoff(s.bt), s.bt == Some(true), Msg::Bt),
+        tile(p, super::icon::MOON, "Night", onoff(Some(s.night)), s.night, Msg::Night),
+        tile(p, super::icon::SOUND, "Sound", if muted { "Muted".into() } else { "On".into() }, !muted && s.volume.is_some(), Msg::Mute),
+    ]
+    .spacing(8);
+
+    let mut sliders = column![].spacing(8);
+    if let Some(b) = s.brightness {
+        sliders = sliders.push(slider_row(p, super::icon::SUN, b, Msg::Brightness, None));
+    }
+    if let Some((v, _)) = s.volume {
+        sliders = sliders.push(slider_row(p, super::icon::SOUND, v, Msg::Volume, Some(Msg::Mute)));
+    }
+
+    let current = s.profile.clone().unwrap_or_default();
+    let seg = |label: &'static str, name: &'static str| {
+        button(container(text(label).size(13)).center_x(Length::Fill))
+            .width(Length::Fill)
+            .padding([8, 0])
+            .style(pill(p, current == name, Color::TRANSPARENT, 16.0))
+            .on_press(Msg::Profile(name))
+    };
+    let profiles = container(row![seg("Saver", "power-saver"), seg("Balanced", "balanced"), seg("Performance", "performance")].spacing(4))
+        .padding(4)
+        .style(super::card(p.s0, 20.0));
+
+    let clips: Element<'_, Msg> = if s.clips.is_empty() {
+        text("Clipboard is empty").size(13).color(p.muted).into()
+    } else {
+        column(s.clips.iter().enumerate().map(|(i, (_, t))| {
+            button(text(t.clone()).size(13)).width(Length::Fill).padding([7, 12]).style(pill(p, false, p.s1, 14.0)).on_press(Msg::Clip(i)).into()
+        }))
+        .spacing(4)
+        .into()
+    };
+    let clipboard = column![row![icon(super::icon::CLIP, p.muted, 14.0), text("Clipboard").size(13).color(p.muted)].spacing(6), clips].spacing(6);
+
+    let lock_label = if s.confirm_lock { "Lock now?" } else { "Lock" };
+    let footer = row![
+        button(row![icon(super::icon::SETTINGS, p.text, 16.0), text("Settings").size(14)].spacing(8).align_y(Alignment::Center))
+            .padding([9, 14])
+            .style(pill(p, false, p.s1, 18.0))
+            .on_press(Msg::Settings),
+        Space::new().width(Length::Fill),
+        button(row![icon(super::icon::LOCK, if s.confirm_lock { p.s1 } else { p.text }, 16.0), text(lock_label).size(14)].spacing(8).align_y(Alignment::Center))
+            .padding([9, 14])
+            .style(pill(p, s.confirm_lock, p.s1, 18.0))
+            .on_press(Msg::Lock),
+    ];
+
+    container(scrollable(column![header, tiles, sliders, profiles, clipboard, footer].spacing(16)))
+        .padding(18)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(super::panel_style(p, 30.0))
+        .into()
+}
+
+fn subscription(_: &Panel) -> Subscription<Msg> {
+    Subscription::batch([iced::time::every(Duration::from_secs(3)).map(|_| Msg::Tick), iced::keyboard::listen().map(Msg::Key)])
+}
+
+pub fn run() -> Result<(), iced_layershell::Error> {
+    iced_layershell::application(Panel::new, || "advina-panel".to_string(), update, view)
+        .style(super::transparent_bg)
+        .subscription(subscription)
+        .settings(popup_settings(Anchor::Top | Anchor::Right, (404, 660), (12, 12, 0, 0), KeyboardInteractivity::OnDemand))
+        .run()
+}

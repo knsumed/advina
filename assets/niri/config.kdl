@@ -1,0 +1,104 @@
+// advina: niri configuration.
+// Installed to ~/.config/niri/config.kdl by install.sh (your old file is
+// kept as config.kdl.bak-<date>). Docs: https://niri-wm.github.io/niri/
+
+input {
+    keyboard {
+        xkb {
+            // Set your layout here, e.g. layout "fr"
+            layout "us"
+        }
+    }
+    touchpad {
+        tap
+        natural-scroll
+    }
+    focus-follows-mouse max-scroll-amount="0%"
+}
+
+layout {
+    gaps 12
+    center-focused-column "never"
+    default-column-width { proportion 0.5; }
+
+    focus-ring {
+        width 3
+        active-color "#E9B896"
+        inactive-color "#3D332E"
+    }
+    border {
+        off
+    }
+    shadow {
+        on
+        softness 30
+        spread 4
+        offset x=0 y=8
+        color "#0007"
+    }
+}
+
+// Round corners on every window, and ask apps to drop their own title bars.
+window-rule {
+    geometry-corner-radius 16
+    clip-to-geometry true
+}
+prefer-no-csd
+
+// The shell and the clipboard history.
+spawn-at-startup "advina" "bar"
+spawn-at-startup "sh" "-c" "wl-paste --watch cliphist store"
+// "Lock" asks logind; swayidle answers by starting swaylock.
+spawn-at-startup "swayidle" "-w" "lock" "swaylock -f -c 1E1916" "before-sleep" "swaylock -f -c 1E1916"
+
+screenshot-path "~/Pictures/Screenshots/Screenshot %Y-%m-%d %H-%M-%S.png"
+
+hotkey-overlay {
+    skip-at-startup
+}
+
+binds {
+    // Search bar. niri cannot bind Super alone: install.sh can set up keyd
+    // so that tapping Super sends Super+Space.
+    Mod+Space { spawn "advina" "search"; }
+
+    Mod+A { toggle-overview; }
+    Mod+Q { close-window; }
+    Alt+F4 { close-window; }
+    Mod+H { spawn "sh" "-c" "xdg-open \"${XDG_CONFIG_HOME:-$HOME/.config}/advina/config.toml\""; }
+
+    // Region screenshot (niri's own selection tool).
+    Ctrl+Shift+S { screenshot; }
+    Print { screenshot; }
+
+    Mod+1 { focus-workspace 1; }
+    Mod+2 { focus-workspace 2; }
+    Mod+3 { focus-workspace 3; }
+    Mod+4 { focus-workspace 4; }
+    Mod+Shift+1 { move-column-to-workspace 1; }
+    Mod+Shift+2 { move-column-to-workspace 2; }
+    Mod+Shift+3 { move-column-to-workspace 3; }
+    Mod+Shift+4 { move-column-to-workspace 4; }
+
+    Mod+Return { spawn "sh" "-c" "${TERMINAL:-foot}"; }
+    Mod+F { maximize-column; }
+    Mod+Shift+F { fullscreen-window; }
+    Mod+Left { focus-column-left; }
+    Mod+Right { focus-column-right; }
+    Mod+Up { focus-window-up; }
+    Mod+Down { focus-window-down; }
+    Mod+Shift+Left { move-column-left; }
+    Mod+Shift+Right { move-column-right; }
+
+    Mod+L { spawn "loginctl" "lock-session"; }
+    Mod+Shift+E { quit; }
+
+    XF86AudioRaiseVolume allow-when-locked=true { spawn "wpctl" "set-volume" "-l" "1.0" "@DEFAULT_AUDIO_SINK@" "5%+"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-"; }
+    XF86AudioMute allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle"; }
+    XF86AudioPlay allow-when-locked=true { spawn "playerctl" "play-pause"; }
+    XF86AudioNext allow-when-locked=true { spawn "playerctl" "next"; }
+    XF86AudioPrev allow-when-locked=true { spawn "playerctl" "previous"; }
+    XF86MonBrightnessUp allow-when-locked=true { spawn "brightnessctl" "set" "5%+"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn "brightnessctl" "set" "5%-"; }
+}

@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Login screen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&amp;family=Nunito:wght@400;500;600;700&amp;family=Rubik:wght@400;500;600;700&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:var(--a)}a:hover{color:#F3EAE4}
+button,input{font-family:inherit}
+button{cursor:pointer}
+.btn:focus-visible{outline:3px solid #F3EAE4;outline-offset:3px}
+.pw::placeholder{color:#B3A398}
+.pw:focus{outline:none;box-shadow:0 0 0 2px var(--a)}
+.badge .shape{transition:transform .6s cubic-bezier(.2,.8,.2,1)}
+.badge:hover .shape{transform:rotate(12deg)}
+@media (prefers-reduced-motion: reduce){.badge .shape{transition:none}.badge:hover .shape{transform:none}}
+</style>
+</helmet>
+<div style="--s0: {{th.s0}}; --s1: {{th.s1}}; --s2: {{th.s2}}; --s3: {{th.s3}}; --p: {{th.p}}; --a: {{th.a}}; --ar: {{th.ar}}; width: 1280px; height: 880px; position: relative; overflow: hidden; font-family: {{fontCss}}; color: #F3EAE4; background-color: #ABA59F; background-image: radial-gradient(circle at 18% 30%, #C9B9A6 0, transparent 38%), radial-gradient(circle at 70% 75%, #9C958E 0, transparent 45%), radial-gradient(circle at 40% 90%, #B8AE9F 0, transparent 35%)">
+
+  <!-- Clock badge -->
+  <div style="position: absolute; top: 70px; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 14px">
+    <button class="btn badge" aria-label="Clock: show the date" aria-pressed="{{dateStr2}}" onClick="{{tapClock}}" style="position: relative; width: 280px; height: 280px; padding: 0; border: 0; border-radius: 140px; background: none; display: grid; place-items: center; color: #F3EAE4">
+      <svg class="shape" viewBox="0 0 100 100" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%"><path d="{{s12}}" style="fill: var(--s1)"></path></svg>
+      <span aria-hidden="true" style="position: absolute; left: 50%; top: 50%; width: 100px; height: 20px; border-radius: 10px; background: rgba(var(--ar), 0.28); transform-origin: 10px 50%; transform: translate(-10px, -50%) rotate({{handDeg}})"></span>
+      <span aria-hidden="true" style="position: absolute; left: 42px; top: 50%; width: 22px; height: 22px; border-radius: 11px; background: var(--s3); transform: translateY(-50%)"></span>
+      <sc-if value="{{showTime}}" hint-placeholder-val="{{ true }}">
+        <span style="position: relative; display: flex; flex-direction: column; align-items: center; line-height: 0.92; font-weight: 600; font-size: 84px; font-variant-numeric: tabular-nums">
+          <span style="color: var(--a)">{{hh}}</span>
+          <span style="color: #F3EAE4">{{mm}}</span>
+        </span>
+      </sc-if>
+      <sc-if value="{{showDate}}" hint-placeholder-val="{{ false }}">
+        <span style="position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; font-weight: 600">
+          <span style="font-size: 24px; color: var(--a)">{{weekday}}</span>
+          <span style="font-size: 72px; line-height: 1; color: #F3EAE4">{{day}}</span>
+          <span style="font-size: 22px; color: #F3EAE4">{{month}}</span>
+        </span>
+      </sc-if>
+    </button>
+  </div>
+
+  <!-- User + password -->
+  <div style="position: absolute; top: 410px; left: 50%; transform: translateX(-50%); width: 360px; display: flex; flex-direction: column; align-items: center; gap: 14px">
+    <button class="btn" aria-label="Choose an account" aria-expanded="{{usersStr}}" onClick="{{tapUser}}" style="height: 52px; padding: 0 18px 0 8px; border: 0; border-radius: 26px; background: rgba(var(--p), 0.9); color: #F3EAE4; display: flex; align-items: center; gap: 12px; font-size: 17px; font-weight: 600">
+      <span style="position: relative; width: 38px; height: 38px; display: grid; place-items: center; color: var(--s1)">
+        <svg viewBox="0 0 100 100" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%"><path d="{{s8}}" fill="var(--a)"></path></svg>
+        <span style="position: relative; font-size: 16px; font-weight: 700">{{initial}}</span>
+      </span>
+      {{user}}
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+    </button>
+    <sc-if value="{{showUsers}}" hint-placeholder-val="{{ false }}">
+      <div style="width: 100%; box-sizing: border-box; padding: 8px; border-radius: 26px; background: rgba(var(--p), 0.95); display: flex; flex-direction: column; gap: 4px">
+        <sc-for list="{{accounts}}" as="a" hint-placeholder-count="2">
+          <button class="btn" onClick="{{a.pick}}" style="height: 46px; border: 0; border-radius: 23px; padding: 0 16px; display: flex; align-items: center; gap: 10px; text-align: left; font-size: 15px; font-weight: 500; background: {{a.bg}}; color: {{a.fg}}">
+            <span style="flex: 1">{{a.name}}</span>
+            <span style="font-size: 13px">{{a.sub}}</span>
+          </button>
+        </sc-for>
+      </div>
+    </sc-if>
+    <div style="width: 100%; display: flex; gap: 8px">
+      <label for="pw" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Password</label>
+      <input id="pw" class="pw" type="password" placeholder="Password" style="flex: 1; min-width: 0; height: 52px; box-sizing: border-box; padding: 0 22px; border: 0; border-radius: 26px; background: rgba(var(--p), 0.9); color: #F3EAE4; font-size: 16px">
+      <button class="btn" aria-label="Log in" style="width: 52px; height: 52px; padding: 0; border: 0; border-radius: 26px; background: var(--a); color: var(--s1); display: grid; place-items: center">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Music player -->
+  <div style="position: absolute; bottom: 40px; left: 50%; transform: translateX(-50%); width: 460px; box-sizing: border-box; padding: 18px; border-radius: 36px; background: rgba(var(--p), 0.95); box-shadow: 0 24px 60px rgba(20, 15, 12, 0.3); display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; align-items: center; gap: 18px">
+      <div style="position: relative; width: 116px; height: 116px; flex-shrink: 0; border-radius: 58px; border: 3px solid var(--s3); box-sizing: border-box; display: grid; place-items: center">
+        <svg viewBox="0 0 100 100" aria-hidden="true" style="position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px)"><path d="{{s12}}" fill="var(--a)"></path></svg>
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position: relative; color: var(--s1)"><path d="M9 18V6l11-2v12"></path><circle cx="6" cy="18" r="3"></circle><circle cx="17" cy="16" r="3"></circle></svg>
+      </div>
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+          <span style="font-size: 18px; font-weight: 600">Want You</span>
+          <button class="btn" aria-label="Lyrics" aria-pressed="{{lyricsStr}}" onClick="{{tapLyrics}}" style="height: 30px; padding: 0 12px; border: 0; border-radius: 15px; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; background: {{lyricsBg}}; color: {{lyricsFg}}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"></path></svg>
+            Lyrics
+          </button>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px">
+          <button class="btn" aria-label="Previous track" style="width: 36px; height: 36px; padding: 0; border: 0; border-radius: 18px; display: grid; place-items: center; background: var(--s1); color: #F3EAE4"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 5v14"></path><path d="M19 5L9 12l10 7z" fill="currentColor"></path></svg></button>
+          <button class="btn" aria-label="Rewind" style="width: 36px; height: 36px; padding: 0; border: 0; border-radius: 18px; display: grid; place-items: center; background: var(--s1); color: #F3EAE4"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11 6l-7 6 7 6zM20 6l-7 6 7 6z"></path></svg></button>
+          <button class="btn" aria-label="Play or pause" aria-pressed="{{playingStr}}" onClick="{{tapPlay}}" style="width: 56px; height: 40px; padding: 0; border: 0; border-radius: 20px; display: grid; place-items: center; background: var(--a); color: var(--s1)">
+            <sc-if value="{{playing}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"></rect><rect x="14" y="5" width="4" height="14" rx="1.5"></rect></svg></sc-if>
+            <sc-if value="{{paused}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5l11 7-11 7z"></path></svg></sc-if>
+          </button>
+          <button class="btn" aria-label="Fast forward" style="width: 36px; height: 36px; padding: 0; border: 0; border-radius: 18px; display: grid; place-items: center; background: var(--s1); color: #F3EAE4"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 6l7 6-7 6zM13 6l7 6-7 6z"></path></svg></button>
+          <button class="btn" aria-label="Next track" style="width: 36px; height: 36px; padding: 0; border: 0; border-radius: 18px; display: grid; place-items: center; background: var(--s1); color: #F3EAE4"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l10 7-10 7z" fill="currentColor"></path><path d="M18 5v14"></path></svg></button>
+        </div>
+        <div style="height: 6px; border-radius: 3px; background: var(--s2); overflow: hidden"><div style="width: 4%; height: 100%; border-radius: 3px; background: var(--a)"></div></div>
+        <span style="font-size: 13px; color: #B3A398; font-variant-numeric: tabular-nums">0:00 / 1:43</span>
+      </div>
+    </div>
+    <sc-if value="{{lyrics}}" hint-placeholder-val="{{ false }}">
+      <div style="background: var(--s1); border-radius: 24px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; text-align: center">
+        <span style="font-size: 15px; color: #B3A398">[Previous lyric line]</span>
+        <span style="font-size: 19px; font-weight: 600; color: var(--a)">[Current lyric line]</span>
+        <span style="font-size: 15px; color: #B3A398">[Next lyric line]</span>
+      </div>
+    </sc-if>
+  </div>
+
+  <!-- Power, bottom right -->
+  <div style="position: absolute; right: 24px; bottom: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px">
+    <sc-if value="{{showPower}}" hint-placeholder-val="{{ false }}">
+      <div style="width: 200px; box-sizing: border-box; padding: 8px; border-radius: 26px; background: rgba(var(--p), 0.95); display: flex; flex-direction: column; gap: 6px">
+        <button class="btn" style="height: 44px; border: 0; border-radius: 22px; padding: 0 16px; text-align: left; background: var(--s1); color: #F3EAE4; font-size: 15px; font-weight: 500">Sleep</button>
+        <button class="btn" style="height: 44px; border: 0; border-radius: 22px; padding: 0 16px; text-align: left; background: var(--s1); color: #F3EAE4; font-size: 15px; font-weight: 500">Restart</button>
+        <button class="btn" style="height: 44px; border: 0; border-radius: 22px; padding: 0 16px; text-align: left; background: var(--a); color: var(--s1); font-size: 15px; font-weight: 600">Shut down</button>
+      </div>
+    </sc-if>
+    <button class="btn" aria-label="Shut down, restart or sleep" aria-expanded="{{powerStr}}" onClick="{{tapPower}}" style="width: 48px; height: 48px; padding: 0; border: 0; border-radius: 24px; display: grid; place-items: center; background: {{powerBg}}; color: {{powerFg}}">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"></path><path d="M6.3 6.8a8 8 0 1 0 11.4 0"></path></svg>
+    </button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":880}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { theme: this.readTheme(), surface: this.readSurface(), font: this.readFont(), date: false, users: false, user: 'User', playing: true, lyrics: false, power: false };
+  }
+  readTheme() {
+    try { return window.localStorage.getItem('linux-mockup-theme') || 'peach'; } catch (e) { return 'peach'; }
+  }
+  readFont() {
+    try { return window.localStorage.getItem('linux-mockup-font') || 'outfit'; } catch (e) { return 'outfit'; }
+  }
+  readSurface() {
+    try { return window.localStorage.getItem('linux-mockup-surface') || 'brown'; } catch (e) { return 'brown'; }
+  }
+  componentDidMount() {
+    this.sync = () => { const t = this.readTheme(), b = this.readSurface(), f = this.readFont(); if (t !== this.state.theme || b !== this.state.surface || f !== this.state.font) this.setState({ theme: t, surface: b, font: f }); };
+    window.addEventListener('storage', this.sync);
+    this.timer = setInterval(this.sync, 1000);
+  }
+  componentWillUnmount() {
+    window.removeEventListener('storage', this.sync);
+    clearInterval(this.timer);
+  }
+  shape(n, amp) {
+    let d = '';
+    const N = 240;
+    for (let i = 0; i <= N; i++) {
+      const t = (i / N) * Math.PI * 2;
+      const r = 50 - amp * 50 * (1 - Math.cos(n * t)) / 2;
+      d += (i ? 'L' : 'M') + (50 + r * Math.cos(t)).toFixed(2) + ' ' + (50 + r * Math.sin(t)).toFixed(2);
+    }
+    return d + 'Z';
+  }
+  renderVals() {
+    const s = this.state;
+    const PEACH = 'var(--a)', DARK = 'var(--s1)', OFF = '#F3EAE4';
+    const T = [
+      ['peach', 'Peach', '#E9B896', '233, 184, 150'],
+      ['sky', 'Sky', '#9CC3E6', '156, 195, 230'],
+      ['mint', 'Mint', '#A6D9B5', '166, 217, 181'],
+      ['lilac', 'Lilac', '#C7B2EE', '199, 178, 238'],
+      ['rose', 'Rose', '#F0A9B9', '240, 169, 185'],
+      ['butter', 'Butter', '#EBD48A', '235, 212, 138'],
+    ];
+    const r = T.find((t) => t[0] === s.theme) || T[0];
+    const S = [
+      ['brown', 'Brown', '#1E1916', '#2E2622', '#3D332E', '#5A4D46', '30, 25, 22'],
+      ['slate', 'Slate', '#141A22', '#1F2833', '#2C3846', '#4A5A6E', '20, 26, 34'],
+      ['forest', 'Forest', '#141C17', '#1F2B23', '#2C3B31', '#4A5E50', '20, 28, 23'],
+      ['plum', 'Plum', '#1C1621', '#2A2131', '#392E43', '#594A66', '28, 22, 33'],
+      ['wine', 'Wine', '#211517', '#312022', '#432C2F', '#64474B', '33, 21, 23'],
+      ['graphite', 'Graphite', '#161616', '#242424', '#333333', '#525252', '22, 22, 22'],
+    ];
+    const b = S.find((t) => t[0] === s.surface) || S[0];
+    const th = { s0: b[2], s1: b[3], s2: b[4], s3: b[5], p: b[6], a: r[2], ar: r[3] };
+
+    const set = (o) => this.setState(o);
+    const now = new Date();
+    const pad = (x) => String(x).padStart(2, '0');
+    const accounts = ['User', 'Guest'].map((name) => {
+      const on = s.user === name;
+      return { name, sub: on ? 'Selected' : '', bg: on ? PEACH : 'transparent', fg: on ? DARK : OFF, pick: () => set({ user: name, users: false }) };
+    });
+    return {
+      th, fontCss: { nunito: "'Nunito', system-ui, sans-serif", rubik: "'Rubik', system-ui, sans-serif", grotesk: "'Space Grotesk', system-ui, sans-serif" }[s.font] || "'Outfit', system-ui, sans-serif",
+      s12: this.shape(12, 0.09), s8: this.shape(8, 0.12),
+      hh: pad(now.getHours()), mm: pad(now.getMinutes()),
+      handDeg: (now.getMinutes() * 6 - 90) + 'deg',
+      weekday: now.toLocaleDateString('en-US', { weekday: 'long' }),
+      day: now.getDate(), month: now.toLocaleDateString('en-US', { month: 'long' }),
+      showTime: !s.date, showDate: s.date, dateStr2: String(s.date),
+      tapClock: () => set({ date: !s.date }),
+      user: s.user, initial: s.user.charAt(0), showUsers: s.users, usersStr: String(s.users),
+      tapUser: () => set({ users: !s.users, power: false }), accounts,
+      playing: s.playing, paused: !s.playing, playingStr: String(s.playing),
+      tapPlay: () => set({ playing: !s.playing }),
+      lyrics: s.lyrics, lyricsStr: String(s.lyrics),
+      lyricsBg: s.lyrics ? PEACH : 'var(--s2)', lyricsFg: s.lyrics ? DARK : OFF,
+      tapLyrics: () => set({ lyrics: !s.lyrics }),
+      showPower: s.power, powerStr: String(s.power),
+      powerBg: s.power ? PEACH : 'rgba(var(--p), 0.9)', powerFg: s.power ? DARK : OFF,
+      tapPower: () => set({ power: !s.power, users: false }),
+    };
+  }
+}
+</script>
+</body>
+</html>

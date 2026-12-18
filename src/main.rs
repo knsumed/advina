@@ -1,0 +1,55 @@
+//! advina: a minimalist Wayland desktop shell.
+//!
+//! One binary, one subcommand per surface:
+//!   advina bar      top bar (started by the compositor)
+//!   advina panel    quick panel (Wi-Fi, Bluetooth, sound, brightness, battery)
+//!   advina search   app search (Super key)
+//!   advina music    music player
+//!   advina power    sleep / restart / shut down
+
+mod apps;
+mod sys;
+mod theme;
+mod ui;
+
+fn usage() {
+    eprintln!("usage: advina <bar|panel|search|music|power>");
+}
+
+fn main() {
+    let cmd = std::env::args().nth(1).unwrap_or_else(|| "bar".into());
+    let popup = matches!(cmd.as_str(), "panel" | "search" | "music" | "power");
+    if popup {
+        // Pressing the same button again closes the popup.
+        if sys::toggle_instance(&cmd) {
+            return;
+        }
+        sys::close_popups_except(&cmd);
+    }
+    let result = match cmd.as_str() {
+        "bar" => ui::bar::run(),
+        "panel" => ui::panel::run(),
+        "search" => ui::search::run(),
+        "music" => ui::music::run(),
+        "power" => ui::power::run(),
+        "-h" | "--help" | "help" => {
+            usage();
+            Ok(())
+        }
+        "--version" => {
+            println!("advina {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        _ => {
+            usage();
+            std::process::exit(2);
+        }
+    };
+    if popup {
+        sys::release_instance(&cmd);
+    }
+    if let Err(e) = result {
+        eprintln!("advina {cmd}: {e}");
+        std::process::exit(1);
+    }
+}

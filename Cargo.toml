@@ -1,0 +1,21 @@
+[package]
+name = "advina"
+version = "0.1.0"
+edition = "2021"
+description = "A minimalist Wayland desktop shell in Rust: bar, quick panel, search, music and power menu."
+license = "MIT"
+
+[[bin]]
+name = "advina"
+path = "src/main.rs"
+
+[dependencies]
+iced = { version = "0.14", features = ["canvas", "svg", "tokio"] }
+iced_layershell = "0.19"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[profile.release]
+lto = "thin"
+strip = true

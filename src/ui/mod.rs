@@ -1,0 +1,175 @@
+//! Building blocks shared by every surface: the wavy badge shape, icons and
+//! widget styles.
+
+pub mod bar;
+pub mod music;
+pub mod panel;
+pub mod power;
+pub mod search;
+
+use crate::theme::Palette;
+use iced::widget::canvas::{self, Frame, Geometry, Path};
+use iced::widget::{button, container, svg, Svg};
+use iced::{mouse, Background, Border, Color, Element, Point, Rectangle, Renderer, Shadow, Theme};
+
+// ---------- wavy (scalloped) badge, the signature shape of the desktop
+
+/// Points of a scalloped circle: `n` waves, `amp` depth (0.0–0.3).
+pub fn scallop_points(cx: f32, cy: f32, r: f32, n: u32, amp: f32) -> Vec<Point> {
+    let steps = 240;
+    (0..=steps)
+        .map(|i| {
+            let t = i as f32 / steps as f32 * std::f32::consts::TAU;
+            let rr = r - amp * r * (1.0 - (n as f32 * t).cos()) / 2.0;
+            Point::new(cx + rr * t.cos(), cy + rr * t.sin())
+        })
+        .collect()
+}
+
+pub struct Wavy {
+    pub color: Color,
+    pub n: u32,
+    pub amp: f32,
+}
+
+impl<Message> canvas::Program<Message> for Wavy {
+    type State = ();
+
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let r = bounds.width.min(bounds.height) / 2.0;
+        let pts = scallop_points(bounds.width / 2.0, bounds.height / 2.0, r, self.n, self.amp);
+        let path = Path::new(|b| {
+            b.move_to(pts[0]);
+            for p in &pts[1..] {
+                b.line_to(*p);
+            }
+            b.close();
+        });
+        frame.fill(&path, self.color);
+        vec![frame.into_geometry()]
+    }
+}
+
+/// A wavy badge of `size` pixels with `content` drawn on top of it.
+pub fn badge<'a, M: 'a>(size: f32, color: Color, n: u32, amp: f32, content: Element<'a, M>) -> Element<'a, M> {
+    iced::widget::stack![
+        canvas::Canvas::new(Wavy { color, n, amp }).width(size).height(size),
+        container(content).center(size),
+    ]
+    .into()
+}
+
+// ---------- icons (inline SVG, coloured at build time)
+
+pub mod icon {
+    pub const WIFI: &str = "M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01";
+    pub const BT: &str = "M7 7l10 10-5 4V3l5 4L7 17";
+    pub const MOON: &str = "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z";
+    pub const SOUND: &str = "M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13";
+    pub const SUN: &str = "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4";
+    pub const MUSIC: &str = "M9 18V6l11-2v12M9 18a3 3 0 1 1-6 0a3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0a3 3 0 0 1 6 0z";
+    pub const POWER: &str = "M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0";
+    pub const APPS: &str = "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z";
+    pub const LOCK: &str = "M6 11h12v10H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3";
+    pub const SETTINGS: &str = "M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4";
+    pub const SEARCH: &str = "M11 4.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM16 16l4 4";
+    pub const PLAY: &str = "M7 5l12 7-12 7z";
+    pub const PAUSE: &str = "M7 5h3v14H7zM14 5h3v14h-3z";
+    pub const PREV: &str = "M6 5v14M19 5v14L8 12z";
+    pub const NEXT: &str = "M18 5v14M5 5v14l11-7z";
+    pub const BATTERY: &str = "M3 7h15a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H3zM22 10v4M6 10h8v4H6z";
+    pub const CLIP: &str = "M9 4h6v3H9zM7 5.5H5v15h14v-15h-2";
+}
+
+pub fn icon<'a>(path: &str, color: Color, size: f32) -> Svg<'a> {
+    let svg_text = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="{}"/></svg>"#,
+        Palette::hex_of(color),
+        path
+    );
+    svg(svg::Handle::from_memory(svg_text.into_bytes())).width(size).height(size)
+}
+
+/// Filled variant, for play/pause style glyphs.
+pub fn icon_filled<'a>(path: &str, color: Color, size: f32) -> Svg<'a> {
+    let svg_text = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="{}"><path d="{}"/></svg>"#,
+        Palette::hex_of(color),
+        path
+    );
+    svg(svg::Handle::from_memory(svg_text.into_bytes())).width(size).height(size)
+}
+
+// ---------- styles
+
+pub fn card(bg: Color, radius: f32) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(bg)),
+        border: Border { radius: radius.into(), ..Border::default() },
+        ..container::Style::default()
+    }
+}
+
+pub fn panel_style(p: Palette, radius: f32) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(p.panel_alpha(0.96))),
+        text_color: Some(p.text),
+        border: Border { radius: radius.into(), ..Border::default() },
+        shadow: Shadow { color: Color { a: 0.4, ..Color::BLACK }, offset: iced::Vector::new(0.0, 12.0), blur_radius: 30.0 },
+        ..container::Style::default()
+    }
+}
+
+/// A pill button: `on` uses the accent colour, otherwise `idle`.
+pub fn pill(p: Palette, on: bool, idle: Color, radius: f32) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let base = if on { p.accent } else { idle };
+        let bg = match status {
+            button::Status::Hovered if !on => p.s2,
+            _ => base,
+        };
+        button::Style {
+            background: Some(Background::Color(bg)),
+            text_color: if on { p.s1 } else { p.text },
+            border: Border { radius: radius.into(), ..Border::default() },
+            ..button::Style::default()
+        }
+    }
+}
+
+pub fn transparent_bg<S>(_: &S, theme: &Theme) -> iced::theme::Style {
+    iced::theme::Style { background_color: Color::TRANSPARENT, text_color: theme.palette().text }
+}
+
+// ---------- popup windows
+
+use iced_layershell::reexport::{Anchor, KeyboardInteractivity};
+use iced_layershell::settings::{LayerShellSettings, Settings};
+
+/// Settings for a popup anchored to a screen edge. `margin` is (top, right, bottom, left).
+pub fn popup_settings(anchor: Anchor, size: (u32, u32), margin: (i32, i32, i32, i32), keyboard: KeyboardInteractivity) -> Settings {
+    let font = crate::theme::Config::load().font;
+    Settings {
+        default_font: iced::Font::with_name(Box::leak(font.into_boxed_str())),
+        antialiasing: true,
+        layer_settings: LayerShellSettings {
+            anchor,
+            size: Some(size),
+            margin,
+            exclusive_zone: 0,
+            keyboard_interactivity: keyboard,
+            layer: iced_layershell::reexport::Layer::Overlay,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// Escape closes any popup.
+pub fn escape_closes(event: &iced::keyboard::Event) -> bool {
+    matches!(
+        event,
+        iced::keyboard::Event::KeyPressed { key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), .. }
+    )
+}
