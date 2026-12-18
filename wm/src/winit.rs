@@ -92,6 +92,7 @@ pub fn init_winit(
                     layer.send_frame(&output, state.start_time.elapsed(), Some(Duration::ZERO), |_, _| Some(output.clone()));
                 }
                 drop(map);
+                crate::lock::send_frames(state, &output);
                 state.space.refresh();
                 state.popups.cleanup();
                 let _ = state.display_handle.flush_clients();

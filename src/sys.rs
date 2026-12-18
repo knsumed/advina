@@ -408,3 +408,15 @@ mod tests {
         assert_eq!(parse_workspaces("1 0 1\n2 1 0\nerror\n"), vec![(1, false), (2, true)]);
     }
 }
+
+// ---------- the user account
+
+/// Login name and display name (the GECOS full name when set).
+pub fn account() -> (String, String) {
+    let login = std::env::var("USER").ok().filter(|u| !u.is_empty()).or_else(|| run("id", &["-un"])).unwrap_or_default();
+    let full = run("getent", &["passwd", &login])
+        .and_then(|l| l.split(':').nth(4).map(|g| g.split(',').next().unwrap_or("").to_string()))
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| login.clone());
+    (login, full)
+}

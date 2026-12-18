@@ -20,6 +20,9 @@ toml = "0.8"
 toml_edit = "0.22"
 advina-wallpaper = { path = "wallpaper" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+iced_sessionlock = "0.19"
+libloading = "0.9.1"
+libc = "0.2.191"
 
 [profile.release]
 lto = "thin"

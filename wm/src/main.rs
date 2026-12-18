@@ -13,6 +13,7 @@ mod grabs;
 mod handlers;
 mod input;
 mod ipc;
+mod lock;
 mod render;
 mod state;
 mod theme;

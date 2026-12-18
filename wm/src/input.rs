@@ -91,6 +91,9 @@ impl Wm {
     }
 
     fn on_key(&mut self, code: smithay::backend::input::Keycode, state: KeyState, time: u32) -> Option<Action> {
+        if self.locked {
+            self.focus_lock_surface();
+        }
         let serial = SERIAL_COUNTER.next_serial();
         let keyboard = self.seat.get_keyboard().unwrap();
         let action = keyboard.input::<Action, _>(self, code, state, serial, time, |wm, mods, handle| {
@@ -98,6 +101,16 @@ impl Wm {
             let raw = sym.raw();
             tracing::debug!(?sym, ?state, alt = mods.alt, logo = mods.logo, "key");
             let is_super = raw == keysyms::KEY_Super_L || raw == keysyms::KEY_Super_R;
+            if wm.locked {
+                // Locked: keys go to the lock screen; only switching consoles works.
+                wm.super_alone = false;
+                if state == KeyState::Pressed {
+                    if let Some(Action::Vt(n)) = shortcut(mods, sym) {
+                        return FilterResult::Intercept(Action::Vt(n));
+                    }
+                }
+                return FilterResult::Forward;
+            }
             if state == KeyState::Pressed {
                 if is_super {
                     wm.super_alone = true;
@@ -133,6 +146,12 @@ impl Wm {
         self.super_alone = false;
         let pos = pointer.current_location();
 
+        if self.locked {
+            self.focus_lock_surface();
+            pointer.button(self, &ButtonEvent { button, state, serial, time });
+            pointer.frame(self);
+            return;
+        }
         if state == ButtonState::Pressed && !pointer.is_grabbed() && self.layer_wanting_focus_at(pos).is_none() {
             if let Some((window, loc, hit)) = self.decoration_at(pos) {
                 self.focus_window(Some(window.clone()));
@@ -196,6 +215,9 @@ impl Wm {
     /// Give the keyboard to a layer surface that asks for it exclusively
     /// (the search bar), or back to the top window when it goes away.
     pub fn update_layer_focus(&mut self) {
+        if self.locked {
+            return;
+        }
         let Some(output) = self.output() else { return };
         let exclusive = {
             let map = layer_map_for_output(&output);

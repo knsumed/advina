@@ -70,6 +70,10 @@ pub struct Wm {
     pub hover: Option<(Window, crate::deco::Button)>,
     /// The desktop picture of each screen.
     pub wallpapers: crate::wallpaper::Wallpapers,
+    pub session_lock_state: smithay::wayland::session_lock::SessionLockManagerState,
+    /// The screen is locked: only the lock screen is shown and gets input.
+    pub locked: bool,
+    pub lock_surfaces: Vec<(Output, smithay::wayland::session_lock::LockSurface)>,
     /// Mice and touchpads (hardware mode), re-configured when settings change.
     pub input_devices: Vec<smithay::reexports::input::Device>,
 
@@ -108,6 +112,7 @@ impl Wm {
         let data_control_state =
             DataControlState::new::<Self, _>(&dh, Some(&primary_selection_state), |_| true);
         let viewporter_state = ViewporterState::new::<Self>(&dh);
+        let session_lock_state = smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, |_| true);
 
         let theme = crate::theme::Theme::load();
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, seat_name);
@@ -138,6 +143,9 @@ impl Wm {
             hover: None,
             wallpapers: crate::wallpaper::Wallpapers::new(&event_loop.handle()),
             input_devices: Vec::new(),
+            session_lock_state,
+            locked: false,
+            lock_surfaces: Vec::new(),
             socket_name,
             compositor_state,
             xdg_shell_state,
@@ -195,6 +203,9 @@ impl Wm {
     /// What is under the pointer: overlay and top layers (bar, popups) first,
     /// then windows, then the bottom layers.
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+        if self.locked {
+            return self.lock_surface_under(pos);
+        }
         let output = self.space.output_under(pos).next()?.clone();
         let output_geo = self.space.output_geometry(&output)?;
         let layers = layer_map_for_output(&output);

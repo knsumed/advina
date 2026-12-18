@@ -146,6 +146,13 @@ impl Wm {
 
     /// Raise a window and give it the keyboard.
     pub fn focus_window(&mut self, window: Option<Window>) {
+        if self.locked {
+            // Windows may still open behind the lock, but never get the keyboard.
+            if let Some(w) = window {
+                self.space.raise_element(&w, true);
+            }
+            return;
+        }
         let serial = SERIAL_COUNTER.next_serial();
         let Some(kb) = self.seat.get_keyboard() else { return };
         match window {

@@ -13,6 +13,7 @@
 //!   advina settings-file open config.toml in an editor
 
 mod apps;
+mod pam;
 mod sys;
 mod theme;
 mod ui;

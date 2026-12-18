@@ -499,6 +499,7 @@ fn send_frames(wm: &Wm, output: &Output) {
     for l in layer_map_for_output(output).layers() {
         l.send_frame(output, time, Some(Duration::ZERO), |_, _| Some(output.clone()));
     }
+    crate::lock::send_frames(wm, output);
     if let CursorImageStatus::Surface(s) = &wm.cursor_status {
         smithay::desktop::utils::send_frames_surface_tree(s, output, time, Some(Duration::ZERO), |_, _| Some(output.clone()));
     }

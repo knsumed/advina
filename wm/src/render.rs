@@ -57,6 +57,9 @@ where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Texture + Clone + Send + 'static,
 {
+    if wm.locked {
+        return crate::lock::locked_elements(wm, renderer, output, front);
+    }
     let Some(output_geo) = wm.space.output_geometry(output) else { return front };
     let scale = Scale::from(output.current_scale().fractional_scale());
     let mut out = front;

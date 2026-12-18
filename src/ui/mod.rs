@@ -18,13 +18,14 @@ use iced::{mouse, Background, Border, Color, Element, Point, Rectangle, Renderer
 
 // ---------- wavy (scalloped) badge, the signature shape of the desktop
 
-/// Points of a scalloped circle: `n` waves, `amp` depth (0.0–0.3).
-pub fn scallop_points(cx: f32, cy: f32, r: f32, n: u32, amp: f32) -> Vec<Point> {
+/// Points of a scalloped circle: `n` waves, `amp` depth (0.0–0.3), turned by
+/// `angle` radians (a growing angle makes the edge turn).
+pub fn scallop_points_turned(cx: f32, cy: f32, r: f32, n: u32, amp: f32, angle: f32) -> Vec<Point> {
     let steps = 240;
     (0..=steps)
         .map(|i| {
             let t = i as f32 / steps as f32 * std::f32::consts::TAU;
-            let rr = r - amp * r * (1.0 - (n as f32 * t).cos()) / 2.0;
+            let rr = r - amp * r * (1.0 - (n as f32 * (t - angle)).cos()) / 2.0;
             Point::new(cx + rr * t.cos(), cy + rr * t.sin())
         })
         .collect()
@@ -34,6 +35,8 @@ pub struct Wavy {
     pub color: Color,
     pub n: u32,
     pub amp: f32,
+    /// Rotation of the waves, in radians.
+    pub angle: f32,
 }
 
 impl<Message> canvas::Program<Message> for Wavy {
@@ -42,7 +45,7 @@ impl<Message> canvas::Program<Message> for Wavy {
     fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         let r = bounds.width.min(bounds.height) / 2.0;
-        let pts = scallop_points(bounds.width / 2.0, bounds.height / 2.0, r, self.n, self.amp);
+        let pts = scallop_points_turned(bounds.width / 2.0, bounds.height / 2.0, r, self.n, self.amp, self.angle);
         let path = Path::new(|b| {
             b.move_to(pts[0]);
             for p in &pts[1..] {
@@ -57,8 +60,15 @@ impl<Message> canvas::Program<Message> for Wavy {
 
 /// A wavy badge of `size` pixels with `content` drawn on top of it.
 pub fn badge<'a, M: 'a>(size: f32, color: Color, n: u32, amp: f32, content: Element<'a, M>) -> Element<'a, M> {
+    turning_badge(size, color, n, amp, 0.0, content)
+}
+
+/// A wavy badge whose waves are turned by `angle` radians; the content stays
+/// still. Redraw it with a growing angle to make the edge turn slowly (the
+/// clock on the lock screen does this).
+pub fn turning_badge<'a, M: 'a>(size: f32, color: Color, n: u32, amp: f32, angle: f32, content: Element<'a, M>) -> Element<'a, M> {
     iced::widget::stack![
-        canvas::Canvas::new(Wavy { color, n, amp }).width(size).height(size),
+        canvas::Canvas::new(Wavy { color, n, amp, angle }).width(size).height(size),
         container(content).center(size),
     ]
     .into()
@@ -191,4 +201,23 @@ pub fn escape_closes(event: &iced::keyboard::Event) -> bool {
         event,
         iced::keyboard::Event::KeyPressed { key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), .. }
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turning_keeps_the_shape() {
+        // A full wave of turning (2π / n) gives back the same outline.
+        let n = 12;
+        let a = scallop_points_turned(0.0, 0.0, 100.0, n, 0.1, 0.0);
+        let b = scallop_points_turned(0.0, 0.0, 100.0, n, 0.1, std::f32::consts::TAU / n as f32);
+        for (p, q) in a.iter().zip(&b) {
+            assert!((p.x - q.x).abs() < 1e-3 && (p.y - q.y).abs() < 1e-3);
+        }
+        // Half a wave moves the bumps.
+        let c = scallop_points_turned(0.0, 0.0, 100.0, n, 0.1, std::f32::consts::PI / n as f32);
+        assert!(a.iter().zip(&c).any(|(p, q)| (p.x - q.x).abs() > 1.0));
+    }
 }
