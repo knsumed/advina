@@ -89,7 +89,7 @@ impl DataControlHandler for Wm {
 delegate_data_control!(Wm);
 
 //
-// Decorations: always client-side (apps draw their own header bars).
+// Decorations: ours (title bar with buttons on the left) whenever the app accepts.
 //
 
 use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode;
@@ -99,10 +99,11 @@ use smithay::{delegate_viewporter, delegate_xdg_decoration};
 
 impl XdgDecorationHandler for Wm {
     fn new_decoration(&mut self, toplevel: ToplevelSurface) {
-        toplevel.with_pending_state(|s| s.decoration_mode = Some(DecorationMode::ClientSide));
+        toplevel.with_pending_state(|s| s.decoration_mode = Some(DecorationMode::ServerSide));
         toplevel.send_pending_configure();
     }
     fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: DecorationMode) {
+        // We always prefer our own title bar so every window looks the same.
         self.new_decoration(toplevel);
     }
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {

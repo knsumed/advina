@@ -17,6 +17,8 @@ pub enum Action {
     MoveToWorkspace(usize),
     CycleWindows,
     ToggleMaximize,
+    ToggleFullscreen,
+    Minimize,
     Quit,
     /// Switch to virtual terminal N (Ctrl+Alt+F1..F12), real hardware only.
     Vt(i32),
@@ -71,7 +73,9 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
         keysyms::KEY_h | keysyms::KEY_H => sh("advina settings"),
         keysyms::KEY_Return => sh("${TERMINAL:-foot}"),
         keysyms::KEY_e | keysyms::KEY_E if mods.shift => Action::Quit,
+        keysyms::KEY_f | keysyms::KEY_F if mods.shift => Action::ToggleFullscreen,
         keysyms::KEY_f | keysyms::KEY_F => Action::ToggleMaximize,
+        keysyms::KEY_m | keysyms::KEY_M => Action::Minimize,
         keysyms::KEY_l | keysyms::KEY_L => sh("loginctl lock-session"),
         _ => return None,
     };
@@ -120,6 +124,8 @@ impl Wm {
             Action::MoveToWorkspace(n) => self.move_focused_to(n),
             Action::CycleWindows => self.cycle_windows(),
             Action::ToggleMaximize => self.toggle_maximize(),
+            Action::ToggleFullscreen => self.toggle_fullscreen(),
+            Action::Minimize => self.minimize_focused(),
             Action::Quit => self.loop_signal.stop(),
             Action::Vt(_) => {} // handled by the hardware backend
         }
@@ -197,12 +203,56 @@ impl Wm {
         self.focus_window(top);
     }
 
-    /// Alt+Tab: bring the bottom-most window to the front (cycles through all).
+    /// Alt+Tab: bring back a minimized window first, otherwise bring the
+    /// bottom-most window to the front (cycles through all).
     pub fn cycle_windows(&mut self) {
+        if let Some(i) = self.minimized.iter().rposition(|(_, _, ws)| *ws == self.workspace) {
+            let (w, loc, _) = self.minimized.remove(i);
+            self.space.map_element(w.clone(), loc, true);
+            self.focus_window(Some(w));
+            return;
+        }
         let first = self.space.elements().next().cloned();
         if self.space.elements().count() > 1 {
             self.focus_window(first);
         }
+    }
+
+    pub fn minimize_focused(&mut self) {
+        let Some(w) = self.focused_window() else { return };
+        let loc = self.space.element_location(&w).unwrap_or_default();
+        self.space.unmap_elem(&w);
+        self.minimized.push((w, loc, self.workspace));
+        let top = self.top_window();
+        self.focus_window(top);
+    }
+
+    pub fn toggle_fullscreen(&mut self) {
+        let Some(w) = self.focused_window() else { return };
+        let Some(t) = w.toplevel() else { return };
+        let Some(output) = self.output() else { return };
+        let Some(geo) = self.space.output_geometry(&output) else { return };
+        if crate::render::is_fullscreen(&w) {
+            let restore = RESTORE.with(|r| r.borrow_mut().remove(&t.wl_surface().clone()));
+            t.with_pending_state(|s| {
+                s.states.unset(xdg_toplevel::State::Fullscreen);
+                s.size = restore.map(|r| r.size);
+            });
+            let loc = restore.map(|r| r.loc).unwrap_or(geo.loc + Point::<i32, Logical>::from((60, 80)));
+            self.space.map_element(w.clone(), loc, true);
+        } else {
+            let loc = self.space.element_location(&w).unwrap_or_default();
+            RESTORE.with(|r| {
+                r.borrow_mut().entry(t.wl_surface().clone()).or_insert(Rectangle::new(loc, w.geometry().size));
+            });
+            t.with_pending_state(|s| {
+                s.states.unset(xdg_toplevel::State::Maximized);
+                s.states.set(xdg_toplevel::State::Fullscreen);
+                s.size = Some(geo.size);
+            });
+            self.space.map_element(w.clone(), geo.loc, true);
+        }
+        t.send_pending_configure();
     }
 
     pub fn toggle_maximize(&mut self) {
@@ -222,11 +272,12 @@ impl Wm {
             let loc = self.space.element_location(&w).unwrap_or_default();
             let rect = Rectangle::new(loc, w.geometry().size);
             RESTORE.with(|r| r.borrow_mut().insert(t.wl_surface().clone(), rect));
+            let title = if crate::deco::has_titlebar(&w) { crate::deco::TITLE_H } else { 0 };
             t.with_pending_state(|s| {
                 s.states.set(xdg_toplevel::State::Maximized);
-                s.size = Some(area.size);
+                s.size = Some((area.size.w, area.size.h - title).into());
             });
-            self.space.map_element(w.clone(), area.loc, true);
+            self.space.map_element(w.clone(), area.loc + Point::<i32, Logical>::from((0, title)), true);
         }
         t.send_pending_configure();
     }
@@ -237,9 +288,10 @@ impl Wm {
         let size = window.geometry().size;
         let (w, h) = if size.w > 0 { (size.w, size.h) } else { (area.size.w * 3 / 5, area.size.h * 3 / 5) };
         let offset = (self.space.elements().count() as i32 % 6) * 32;
+        let title = crate::deco::TITLE_H;
         let x = area.loc.x + (area.size.w - w).max(0) / 2 + offset - 80;
-        let y = area.loc.y + (area.size.h - h).max(0) / 2 + offset - 80;
-        let loc = (x.max(area.loc.x), y.max(area.loc.y));
+        let y = area.loc.y + title + (area.size.h - title - h).max(0) / 2 + offset - 80;
+        let loc = (x.max(area.loc.x), y.max(area.loc.y + title));
         if let Some(t) = window.toplevel() {
             t.with_pending_state(|s| s.bounds = Some(area.size));
         }

@@ -45,6 +45,13 @@ impl CompositorHandler for Wm {
         xdg_shell::handle_commit(&mut self.popups, &self.space, surface);
         resize_grab::handle_commit(&mut self.space, surface);
         self.layer_commit(surface);
+        if let Some(i) = self.pending_focus.iter().position(|w| {
+            w.toplevel().map(|t| t.wl_surface() == surface).unwrap_or(false)
+                && smithay::backend::renderer::utils::with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false)
+        }) {
+            let w = self.pending_focus.remove(i);
+            self.focus_window(Some(w));
+        }
         self.redraw();
     }
 }

@@ -8,11 +8,14 @@
 //! inside another desktop it opens as a window, which is handy for testing.
 
 mod actions;
+mod deco;
 mod grabs;
 mod handlers;
 mod input;
 mod ipc;
+mod render;
 mod state;
+mod theme;
 mod udev;
 mod winit;
 

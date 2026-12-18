@@ -36,7 +36,8 @@ impl XdgShellHandler for Wm {
         // No server-side title bars: apps draw their own rounded headers.
         let window = Window::new_wayland_window(surface);
         self.place_new_window(&window);
-        self.focus_window(Some(window));
+        // Focus it once it has drawn something (some apps crash otherwise).
+        self.pending_focus.push(window);
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
@@ -44,11 +45,41 @@ impl XdgShellHandler for Wm {
         if let Some(w) = gone {
             self.space.unmap_elem(&w);
         }
+        self.minimized.retain(|(w, _, _)| w.toplevel() != Some(&surface));
+        self.pending_focus.retain(|w| w.toplevel() != Some(&surface));
+        if self.hover.as_ref().map(|(w, _)| w.toplevel() == Some(&surface)).unwrap_or(false) {
+            self.hover = None;
+        }
         for ws in &mut self.hidden {
             ws.windows.retain(|(w, _)| w.toplevel() != Some(&surface));
         }
         let top = self.top_window();
         self.focus_window(top);
+    }
+
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<smithay::reexports::wayland_server::protocol::wl_output::WlOutput>) {
+        if !surface.current_state().states.contains(xdg_toplevel::State::Fullscreen) {
+            if let Some(w) = self.window_for_surface(surface.wl_surface()) {
+                self.focus_window(Some(w));
+                self.toggle_fullscreen();
+            }
+        }
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        if surface.current_state().states.contains(xdg_toplevel::State::Fullscreen) {
+            if let Some(w) = self.window_for_surface(surface.wl_surface()) {
+                self.focus_window(Some(w));
+                self.toggle_fullscreen();
+            }
+        }
+    }
+
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        if let Some(w) = self.window_for_surface(surface.wl_surface()) {
+            self.focus_window(Some(w));
+            self.minimize_focused();
+        }
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {

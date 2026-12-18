@@ -16,10 +16,15 @@ use smithay::{
 };
 
 use crate::{
+    deco::{Button, Hit},
     actions::{shortcut, Action},
     grabs::{MoveSurfaceGrab, ResizeSurfaceGrab},
     state::Wm,
 };
+
+thread_local! {
+    static LAST_TITLE_CLICK: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
 
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
@@ -90,6 +95,7 @@ impl Wm {
         let action = keyboard.input::<Action, _>(self, code, state, serial, time, |wm, mods, handle| {
             let sym = handle.modified_sym();
             let raw = sym.raw();
+            tracing::debug!(?sym, ?state, alt = mods.alt, logo = mods.logo, "key");
             let is_super = raw == keysyms::KEY_Super_L || raw == keysyms::KEY_Super_R;
             if state == KeyState::Pressed {
                 if is_super {
@@ -124,6 +130,15 @@ impl Wm {
         self.super_alone = false;
         let pos = pointer.current_location();
 
+        if state == ButtonState::Pressed && !pointer.is_grabbed() && self.layer_wanting_focus_at(pos).is_none() {
+            if let Some((window, loc, hit)) = self.decoration_at(pos) {
+                self.focus_window(Some(window.clone()));
+                if button == BTN_LEFT {
+                    self.on_decoration(window, loc, hit, pos, button, serial);
+                }
+                return;
+            }
+        }
         if state == ButtonState::Pressed && !pointer.is_grabbed() {
             // A click on a layer that wants the keyboard (search, panel) focuses it.
             if let Some(surface) = self.layer_wanting_focus_at(pos) {
@@ -204,7 +219,70 @@ impl Wm {
         }
     }
 
+    /// The top-most window whose title bar or edge is under `pos`.
+    pub fn decoration_at(&self, pos: Point<f64, Logical>) -> Option<(smithay::desktop::Window, Point<i32, Logical>, Hit)> {
+        if self.surface_under(pos).is_some() {
+            return None;
+        }
+        for w in self.space.elements().rev() {
+            let loc = self.space.element_location(w)?;
+            if let Some(hit) = crate::deco::decorated_hit(w, pos - loc.to_f64()) {
+                return Some((w.clone(), loc, hit));
+            }
+            if w.bbox().to_f64().contains(pos - (loc - w.geometry().loc).to_f64()) {
+                return None;
+            }
+        }
+        None
+    }
+
+    fn on_decoration(&mut self, window: smithay::desktop::Window, loc: Point<i32, Logical>, hit: Hit, pos: Point<f64, Logical>, button: u32, serial: smithay::utils::Serial) {
+        let pointer = self.seat.get_pointer().unwrap();
+        let start = GrabStartData { focus: None, button, location: pos };
+        match hit {
+            Hit::Button(Button::Close) => self.run(Action::Close),
+            Hit::Button(Button::Minimize) => self.run(Action::Minimize),
+            Hit::Button(Button::Fullscreen) => self.run(Action::ToggleFullscreen),
+            Hit::Title => {
+                // Double-click maximizes, like on every desktop.
+                let now = std::time::Instant::now();
+                let double = LAST_TITLE_CLICK.with(|c| {
+                    let prev = c.replace(Some(now));
+                    prev.map(|p| now.duration_since(p).as_millis() < 400).unwrap_or(false)
+                });
+                if double {
+                    LAST_TITLE_CLICK.with(|c| c.set(None));
+                    self.run(Action::ToggleMaximize);
+                    return;
+                }
+                let grab = MoveSurfaceGrab { start_data: start, window, initial_window_location: loc };
+                pointer.set_grab(self, grab, serial, Focus::Clear);
+            }
+            Hit::Edge(edge) => {
+                let rect = smithay::utils::Rectangle::new(loc, window.geometry().size);
+                if let Some(t) = window.toplevel() {
+                    t.with_pending_state(|s| s.states.set(smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Resizing));
+                    t.send_pending_configure();
+                }
+                let grab = ResizeSurfaceGrab::start(start, window, edge, rect);
+                pointer.set_grab(self, grab, serial, Focus::Clear);
+            }
+        }
+    }
+
+    fn update_hover(&mut self, pos: Point<f64, Logical>) {
+        let new = match self.decoration_at(pos) {
+            Some((w, _, Hit::Button(b))) => Some((w, b)),
+            _ => None,
+        };
+        if new != self.hover {
+            self.hover = new;
+            self.redraw();
+        }
+    }
+
     fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
+        self.update_hover(pos);
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().unwrap();
         let under = self.surface_under(pos);

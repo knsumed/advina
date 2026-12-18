@@ -1,0 +1,87 @@
+//! Colours shared with the shell, read from ~/.config/advina/config.toml.
+
+use serde::Deserialize;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+struct Config {
+    accent: String,
+    background: String,
+    font: String,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config { accent: "peach".into(), background: "brown".into(), font: "Outfit".into() }
+    }
+}
+
+/// RGBA, 0–255.
+pub type Rgba = [u8; 4];
+
+#[derive(Debug, Clone)]
+pub struct Theme {
+    /// Desktop background.
+    pub s0: Rgba,
+    /// Title bars, cards.
+    pub s1: Rgba,
+    /// Buttons at rest.
+    pub s2: Rgba,
+    pub accent: Rgba,
+    pub text: Rgba,
+    pub muted: Rgba,
+    pub font: String,
+}
+
+fn hex(s: &str) -> Rgba {
+    let v = u32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0);
+    [(v >> 16) as u8, (v >> 8) as u8, v as u8, 255]
+}
+
+fn accent_hex(name: &str) -> &'static str {
+    match name {
+        "sky" => "#9CC3E6",
+        "mint" => "#A6D9B5",
+        "lilac" => "#C7B2EE",
+        "rose" => "#F0A9B9",
+        "butter" => "#EBD48A",
+        _ => "#E9B896",
+    }
+}
+
+fn surfaces(name: &str) -> [&'static str; 4] {
+    match name {
+        "slate" => ["#141A22", "#1F2833", "#2C3846", "#4A5A6E"],
+        "forest" => ["#141C17", "#1F2B23", "#2C3B31", "#4A5E50"],
+        "plum" => ["#1C1621", "#2A2131", "#392E43", "#594A66"],
+        "wine" => ["#211517", "#312022", "#432C2F", "#64474B"],
+        "graphite" => ["#161616", "#242424", "#333333", "#525252"],
+        _ => ["#1E1916", "#2E2622", "#3D332E", "#5A4D46"],
+    }
+}
+
+impl Theme {
+    pub fn load() -> Theme {
+        let path = std::env::var_os("XDG_CONFIG_HOME")
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
+            .unwrap_or_default()
+            .join("advina/config.toml");
+        let cfg: Config = std::fs::read_to_string(path).ok().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default();
+        let s = surfaces(&cfg.background);
+        Theme {
+            s0: hex(s[0]),
+            s1: hex(s[1]),
+            s2: hex(s[2]),
+            accent: hex(accent_hex(&cfg.accent)),
+            text: hex("#F3EAE4"),
+            muted: hex("#B3A398"),
+            font: cfg.font,
+        }
+    }
+
+    /// Clear colour for the renderer.
+    pub fn background_f32(&self) -> [f32; 4] {
+        [self.s0[0] as f32 / 255.0, self.s0[1] as f32 / 255.0, self.s0[2] as f32 / 255.0, 1.0]
+    }
+}

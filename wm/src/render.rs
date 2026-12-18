@@ -1,0 +1,129 @@
+//! What one screen shows, front to back: cursor, overlay popups, the bar,
+//! windows with their title bars, then the desktop layers.
+
+use smithay::{
+    backend::renderer::{
+        element::{
+            memory::MemoryRenderBufferRenderElement, surface::WaylandSurfaceRenderElement, AsRenderElements, Kind,
+        },
+        ImportAll, ImportMem, Renderer, Texture,
+    },
+    desktop::{layer_map_for_output, Window},
+    output::Output,
+    reexports::wayland_protocols::xdg::shell::server::xdg_toplevel,
+    utils::{Physical, Point, Scale},
+    wayland::shell::wlr_layer::Layer,
+};
+
+use crate::{deco, state::Wm};
+
+smithay::backend::renderer::element::render_elements! {
+    pub WmElement<R> where R: ImportAll + ImportMem;
+    Surface=WaylandSurfaceRenderElement<R>,
+    Memory=MemoryRenderBufferRenderElement<R>,
+}
+
+impl<R: Renderer> std::fmt::Debug for WmElement<R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Surface(e) => f.debug_tuple("Surface").field(e).finish(),
+            Self::Memory(e) => f.debug_tuple("Memory").field(e).finish(),
+            Self::_GenericCatcher(_) => f.write_str("_GenericCatcher"),
+        }
+    }
+}
+
+thread_local! {
+    /// Set while a window is still fading in, so backends keep drawing.
+    pub static ANIMATING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// True (once) if something is animating and another frame is needed.
+pub fn take_animating() -> bool {
+    ANIMATING.with(|a| a.replace(false))
+}
+
+pub fn is_maximized(w: &Window) -> bool {
+    w.toplevel().map(|t| t.current_state().states.contains(xdg_toplevel::State::Maximized)).unwrap_or(false)
+}
+
+pub fn is_fullscreen(w: &Window) -> bool {
+    w.toplevel().map(|t| t.current_state().states.contains(xdg_toplevel::State::Fullscreen)).unwrap_or(false)
+}
+
+/// All elements for `output`, front first. `front` (the cursor) goes on top.
+pub fn output_elements<R>(wm: &Wm, renderer: &mut R, output: &Output, front: Vec<WmElement<R>>) -> Vec<WmElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Texture + Clone + Send + 'static,
+{
+    let Some(output_geo) = wm.space.output_geometry(output) else { return front };
+    let scale = Scale::from(output.current_scale().fractional_scale());
+    let mut out = front;
+    let to_phys = |p: Point<i32, smithay::utils::Logical>| -> Point<i32, Physical> { (p - output_geo.loc).to_physical_precise_round(scale) };
+
+    let layers = layer_map_for_output(output);
+    let push_layer = |out: &mut Vec<WmElement<R>>, renderer: &mut R, which: Layer| {
+        for l in layers.layers_on(which).rev() {
+            let Some(geo) = layers.layer_geometry(l) else { continue };
+            let loc = to_phys(geo.loc + output_geo.loc);
+            out.extend(AsRenderElements::<R>::render_elements::<WmElement<R>>(l, renderer, loc, scale, 1.0));
+        }
+    };
+
+    let top_fullscreen = wm.space.elements().last().map(is_fullscreen).unwrap_or(false);
+    push_layer(&mut out, renderer, Layer::Overlay);
+    if !top_fullscreen {
+        push_layer(&mut out, renderer, Layer::Top);
+    }
+
+    let focused = wm.focused_window();
+    let mut animating = false;
+    for w in wm.space.elements().rev() {
+        let Some(loc) = wm.space.element_location(w) else { continue };
+        let alpha = deco::open_alpha(w);
+        animating |= alpha < 1.0;
+        let is_focused = focused.as_ref() == Some(w);
+        let size = w.geometry().size;
+        let plain = is_fullscreen(w) || is_maximized(w);
+        let title = if deco::has_titlebar(w) { deco::TITLE_H } else { 0 };
+        // The whole window rectangle, title bar included.
+        let rect_loc = loc - Point::from((0, title));
+        let (rw, rh) = (size.w, size.h + title);
+        let mut frame_and_shadow = None;
+        if !plain && rw > 0 && rh > 0 {
+            frame_and_shadow = Some(deco::frame_buffers(w, rw, rh, is_focused, &wm.theme));
+        }
+        // Front first: border (it also rounds the corners), then the app.
+        if let Some((frame, _)) = &frame_and_shadow {
+            let b = if is_focused { deco::BORDER_ACTIVE } else { deco::BORDER_IDLE };
+            let pos = to_phys(rect_loc - Point::from((b, b))).to_f64();
+            if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, pos, frame, Some(alpha), None, None, Kind::Unspecified) {
+                out.push(WmElement::Memory(e));
+            }
+        }
+        let render_loc = to_phys(loc - w.geometry().loc);
+        out.extend(AsRenderElements::<R>::render_elements::<WmElement<R>>(w, renderer, render_loc, scale, alpha));
+        let hover = wm.hover.as_ref().filter(|(hw, _)| hw == w).map(|(_, b)| *b);
+        if let Some(buffer) = deco::titlebar_buffer(w, is_focused, hover, &wm.theme, wm.font.as_ref()) {
+            let pos = to_phys(deco::titlebar_rect(loc, size.w).loc).to_f64();
+            if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, pos, &buffer, Some(alpha), None, None, Kind::Unspecified) {
+                out.push(WmElement::Memory(e));
+            }
+        }
+        if let Some((_, shadow)) = &frame_and_shadow {
+            let s = deco::SHADOW;
+            let pos = to_phys(rect_loc - Point::from((s, s - 8))).to_f64();
+            if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, pos, shadow, Some(alpha), None, None, Kind::Unspecified) {
+                out.push(WmElement::Memory(e));
+            }
+        }
+    }
+    if animating {
+        ANIMATING.with(|a| a.set(true));
+    }
+
+    push_layer(&mut out, renderer, Layer::Bottom);
+    push_layer(&mut out, renderer, Layer::Background);
+    out
+}

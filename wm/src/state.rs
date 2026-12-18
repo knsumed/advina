@@ -58,6 +58,14 @@ pub struct Wm {
     pub needs_redraw: bool,
     /// Super was pressed and nothing else yet: releasing it opens search.
     pub super_alone: bool,
+    /// Minimized windows: (window, place, workspace).
+    pub minimized: Vec<(Window, Point<i32, Logical>, usize)>,
+    /// New windows to focus as soon as they show their first frame.
+    pub pending_focus: Vec<Window>,
+    pub theme: crate::theme::Theme,
+    pub font: Option<fontdue::Font>,
+    /// Title-bar button under the pointer.
+    pub hover: Option<(Window, crate::deco::Button)>,
 
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
@@ -98,6 +106,8 @@ impl Wm {
         seat.add_pointer();
 
         let socket_name = Self::init_wayland_listener(display, event_loop);
+        let theme = crate::theme::Theme::load();
+        let font = crate::deco::load_font(&theme.font).or_else(|| crate::deco::load_font("sans"));
 
         Self {
             start_time: Instant::now(),
@@ -109,6 +119,11 @@ impl Wm {
             hidden: (0..WORKSPACES).map(|_| Hidden::default()).collect(),
             needs_redraw: true,
             super_alone: false,
+            minimized: Vec::new(),
+            pending_focus: Vec::new(),
+            theme,
+            font,
+            hover: None,
             socket_name,
             compositor_state,
             xdg_shell_state,
@@ -178,11 +193,18 @@ impl Wm {
         in_layer(Layer::Overlay)
             .or_else(|| in_layer(Layer::Top))
             .or_else(|| {
-                self.space.element_under(pos).and_then(|(window, location)| {
-                    window
-                        .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
-                        .map(|(s, p)| (s, (p + location).to_f64()))
-                })
+                // Windows from the top: a title bar or resize edge hides what is below.
+                for window in self.space.elements().rev() {
+                    let Some(loc) = self.space.element_location(window) else { continue };
+                    if crate::deco::decorated_hit(window, pos - loc.to_f64()).is_some() {
+                        return None;
+                    }
+                    let render_loc = loc - window.geometry().loc;
+                    if let Some((s, p)) = window.surface_under(pos - render_loc.to_f64(), WindowSurfaceType::ALL) {
+                        return Some((s, (p + render_loc).to_f64()));
+                    }
+                }
+                None
             })
             .or_else(|| in_layer(Layer::Bottom))
             .or_else(|| in_layer(Layer::Background))

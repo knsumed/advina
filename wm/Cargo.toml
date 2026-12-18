@@ -9,6 +9,10 @@ license = "MIT"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 bitflags = "2"
+fontdue = "0.9"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+xcursor = "0.3"
 
 [dependencies.smithay]
 version = "0.7"
