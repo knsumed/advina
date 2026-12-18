@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=Appearance, panel, display, sound, connections and more
+Exec=advina settings
+Icon=advina
+Categories=Settings;
+OnlyShowIn=advina;

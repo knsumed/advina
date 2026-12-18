@@ -21,6 +21,23 @@ pub struct Config {
     /// Built-in wallpaper id or picture path.
     pub wallpaper: String,
     pub favorite_wallpapers: Vec<String>,
+    /// Bar opacity in percent (0 = fully transparent, 100 = solid).
+    pub panel_opacity: u8,
+    /// "top" or "bottom"
+    pub bar_position: String,
+    /// "s", "m" or "l"
+    pub bar_size: String,
+    pub battery_percentage: bool,
+    /// Fades when windows open and wallpapers change.
+    pub animations: bool,
+    /// xkb layout such as "fr" (empty: the system default).
+    pub keyboard_layout: String,
+    pub natural_scroll: bool,
+    pub tap_to_click: bool,
+    /// -1.0 (slow) to 1.0 (fast).
+    pub pointer_speed: f64,
+    /// Screen scale; 0 means automatic.
+    pub scale: f64,
 }
 
 impl Default for Config {
@@ -32,6 +49,16 @@ impl Default for Config {
             clock_24h: true,
             wallpaper: advina_wallpaper::DEFAULT.into(),
             favorite_wallpapers: Vec::new(),
+            panel_opacity: 72,
+            bar_position: "top".into(),
+            bar_size: "m".into(),
+            battery_percentage: true,
+            animations: true,
+            keyboard_layout: String::new(),
+            natural_scroll: true,
+            tap_to_click: true,
+            pointer_speed: 0.0,
+            scale: 0.0,
         }
     }
 }
@@ -73,6 +100,24 @@ impl Config {
             let _ = std::fs::rename(&tmp, &path);
         }
         crate::sys::wm("reload");
+    }
+
+    /// Bar height in pixels for `bar_size`.
+    pub fn bar_height(&self) -> u32 {
+        match self.bar_size.as_str() {
+            "s" => 36,
+            "l" => 48,
+            _ => 40,
+        }
+    }
+
+    pub fn bar_at_bottom(&self) -> bool {
+        self.bar_position == "bottom"
+    }
+
+    /// When the settings file was last changed.
+    pub fn modified() -> Option<std::time::SystemTime> {
+        std::fs::metadata(Self::path()).and_then(|m| m.modified()).ok()
     }
 
     pub fn load() -> Self {

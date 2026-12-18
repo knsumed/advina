@@ -9,6 +9,12 @@ struct Config {
     background: String,
     font: String,
     wallpaper: String,
+    animations: bool,
+    keyboard_layout: String,
+    natural_scroll: bool,
+    tap_to_click: bool,
+    pointer_speed: f64,
+    scale: f64,
 }
 
 impl Default for Config {
@@ -18,6 +24,12 @@ impl Default for Config {
             background: "brown".into(),
             font: "Outfit".into(),
             wallpaper: advina_wallpaper::DEFAULT.into(),
+            animations: true,
+            keyboard_layout: String::new(),
+            natural_scroll: true,
+            tap_to_click: true,
+            pointer_speed: 0.0,
+            scale: 0.0,
         }
     }
 }
@@ -41,6 +53,16 @@ pub struct Theme {
     pub wallpaper: String,
     /// Bumped on every reload, so cached decorations get redrawn.
     pub generation: u64,
+    /// Fades when windows open and wallpapers change.
+    pub animations: bool,
+    /// xkb layout, e.g. "fr" or "us" (empty: the system default).
+    pub keyboard_layout: String,
+    pub natural_scroll: bool,
+    pub tap_to_click: bool,
+    /// -1.0 (slow) to 1.0 (fast).
+    pub pointer_speed: f64,
+    /// Screen scale; 0 means automatic.
+    pub scale: f64,
 }
 
 fn hex(s: &str) -> Rgba {
@@ -94,6 +116,12 @@ impl Theme {
             font: cfg.font,
             wallpaper: cfg.wallpaper,
             generation: 0,
+            animations: cfg.animations,
+            keyboard_layout: cfg.keyboard_layout,
+            natural_scroll: cfg.natural_scroll,
+            tap_to_click: cfg.tap_to_click,
+            pointer_speed: cfg.pointer_speed.clamp(-1.0, 1.0),
+            scale: if (0.5..=4.0).contains(&cfg.scale) { cfg.scale } else { 0.0 },
         }
     }
 

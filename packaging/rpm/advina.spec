@@ -74,4 +74,6 @@ mkdir -p %{buildroot}%{_datadir}/fonts/advina
 %{_bindir}/advina-session
 %{_datadir}/wayland-sessions/advina.desktop
 %{_datadir}/advina/
+%{_datadir}/icons/hicolor/scalable/apps/advina.svg
+%{_datadir}/applications/advina-settings.desktop
 %{_datadir}/fonts/advina/

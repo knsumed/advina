@@ -111,11 +111,11 @@ impl Wallpapers {
 
     /// The pictures to draw for `output`, front first, with their opacity.
     /// Returns true while a fade is running.
-    pub fn layers(&self, output: &Output) -> (Vec<(MemoryRenderBuffer, f32)>, bool) {
+    pub fn layers(&self, output: &Output, animate: bool) -> (Vec<(MemoryRenderBuffer, f32)>, bool) {
         let mut screens = self.screens.borrow_mut();
         let Some(screen) = screens.get_mut(&output.name()) else { return (Vec::new(), false) };
         let Some(cur) = &screen.current else { return (Vec::new(), false) };
-        let t = (cur.since.elapsed().as_secs_f32() / FADE).clamp(0.0, 1.0);
+        let t = if animate { (cur.since.elapsed().as_secs_f32() / FADE).clamp(0.0, 1.0) } else { 1.0 };
         let alpha = 1.0 - (1.0 - t).powi(3);
         if t >= 1.0 {
             screen.previous = None;
@@ -136,8 +136,43 @@ impl Wm {
         if theme.font != self.theme.font {
             self.font = crate::deco::load_font(&theme.font).or_else(|| crate::deco::load_font("sans"));
         }
+        let layout_changed = theme.keyboard_layout != self.theme.keyboard_layout;
+        let scale_changed = theme.scale != self.theme.scale;
         self.theme = crate::theme::Theme { generation, ..theme };
+        if layout_changed {
+            self.apply_keyboard_layout();
+        }
+        for device in self.input_devices.clone() {
+            crate::input::configure_device(device, &self.theme);
+        }
+        if scale_changed && self.theme.scale > 0.0 {
+            self.apply_scale(self.theme.scale);
+        }
         self.needs_redraw = true;
+    }
+
+    pub fn apply_keyboard_layout(&mut self) {
+        let layout = self.theme.keyboard_layout.clone();
+        let keyboard = self.seat.get_keyboard().unwrap();
+        let config = smithay::input::keyboard::XkbConfig { layout: &layout, ..Default::default() };
+        if let Err(e) = keyboard.set_xkb_config(self, config) {
+            tracing::warn!("keyboard layout {layout:?}: {e:?}");
+        }
+    }
+
+    /// Change the scale of every screen and lay the desktop out again.
+    pub fn apply_scale(&mut self, scale: f64) {
+        let outputs: Vec<Output> = self.space.outputs().cloned().collect();
+        for output in &outputs {
+            output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(scale)), None);
+            smithay::desktop::layer_map_for_output(output).arrange();
+        }
+        // Keep outputs side by side with their new logical widths.
+        let mut x = 0;
+        for output in &outputs {
+            self.space.map_output(output, (x, 0));
+            x += self.space.output_geometry(output).map(|g| g.size.w).unwrap_or(0);
+        }
     }
 }
 

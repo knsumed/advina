@@ -313,3 +313,20 @@ impl Wm {
         best
     }
 }
+
+/// Apply the touchpad and mouse settings to one libinput device.
+pub fn configure_device(mut device: smithay::reexports::input::Device, theme: &crate::theme::Theme) {
+    if device.config_tap_finger_count() > 0 {
+        let _ = device.config_tap_set_enabled(theme.tap_to_click);
+        let _ = device.config_dwt_set_enabled(true);
+    }
+    if device.config_scroll_has_natural_scroll() {
+        // Natural scrolling is a touchpad habit; mice keep the usual direction
+        // unless they have no touchpad-like tap support at all.
+        let touchpad = device.config_tap_finger_count() > 0;
+        let _ = device.config_scroll_set_natural_scroll_enabled(touchpad && theme.natural_scroll);
+    }
+    if device.config_accel_is_available() {
+        let _ = device.config_accel_set_speed(theme.pointer_speed);
+    }
+}

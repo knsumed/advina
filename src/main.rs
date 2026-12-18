@@ -8,7 +8,9 @@
 //!   advina power    sleep / restart / shut down
 //!   advina wallpapers wallpaper picker
 //!   advina menu X Y  desktop right-click menu
-//!   advina settings open the settings file
+//!   advina settings the Settings app
+//!   advina welcome  first-start setup (--first-run: only until finished once)
+//!   advina settings-file open config.toml in an editor
 
 mod apps;
 mod sys;
@@ -16,7 +18,7 @@ mod theme;
 mod ui;
 
 fn usage() {
-    eprintln!("usage: advina <bar|panel|search|music|power|wallpapers|menu|settings>");
+    eprintln!("usage: advina <bar|panel|search|music|power|wallpapers|menu|settings|welcome>");
 }
 
 fn main() {
@@ -41,6 +43,28 @@ fn main() {
             ui::menu::run(arg(2), arg(3))
         }
         "settings" => {
+            // One Settings window at a time.
+            if sys::already_running("settings") {
+                return;
+            }
+            let r = ui::settings::run();
+            sys::release_instance("settings");
+            if let Err(e) = r {
+                eprintln!("advina settings: {e}");
+                std::process::exit(1);
+            }
+            Ok(())
+        }
+        "welcome" => {
+            if sys::already_running("welcome") {
+                return;
+            }
+            let first_run = std::env::args().any(|a| a == "--first-run");
+            let r = ui::welcome::run(first_run);
+            sys::release_instance("welcome");
+            r
+        }
+        "settings-file" => {
             theme::Config::open_in_editor();
             Ok(())
         }

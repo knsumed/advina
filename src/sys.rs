@@ -258,6 +258,21 @@ pub fn toggle_instance(name: &str) -> bool {
     false
 }
 
+/// For apps: true if another instance runs; otherwise record this one.
+pub fn already_running(name: &str) -> bool {
+    let pidfile = runtime_dir().join(format!("advina-{name}.pid"));
+    if let Ok(s) = std::fs::read_to_string(&pidfile) {
+        if let Ok(pid) = s.trim().parse::<u32>() {
+            let alive = std::fs::read_to_string(format!("/proc/{pid}/cmdline")).map(|c| c.contains("advina")).unwrap_or(false);
+            if alive && pid != std::process::id() {
+                return true;
+            }
+        }
+    }
+    let _ = std::fs::write(&pidfile, std::process::id().to_string());
+    false
+}
+
 /// Close every other popup, so only one is open at a time.
 pub fn close_popups_except(keep: &str) {
     for name in ["panel", "music", "power", "search", "wallpapers", "menu"] {

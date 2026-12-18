@@ -81,7 +81,7 @@ where
     let mut animating = false;
     for w in wm.space.elements().rev() {
         let Some(loc) = wm.space.element_location(w) else { continue };
-        let alpha = deco::open_alpha(w);
+        let alpha = if wm.theme.animations { deco::open_alpha(w) } else { 1.0 };
         animating |= alpha < 1.0;
         let is_focused = focused.as_ref() == Some(w);
         let size = w.geometry().size;
@@ -128,7 +128,7 @@ where
 
     // The desktop picture, under everything.
     wm.wallpapers.ensure(output, &wm.theme.wallpaper);
-    let (walls, fading) = wm.wallpapers.layers(output);
+    let (walls, fading) = wm.wallpapers.layers(output, wm.theme.animations);
     for (buffer, alpha) in walls {
         if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, (0.0, 0.0), &buffer, Some(alpha), None, None, Kind::Unspecified) {
             out.push(WmElement::Memory(e));

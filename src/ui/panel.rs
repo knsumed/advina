@@ -116,7 +116,7 @@ fn update(s: &mut Panel, m: Msg) -> Task<Msg> {
         }
         Msg::Settings => {
             // No Settings app yet: open the config file in the user's editor.
-            Config::open_in_editor();
+            sys::spawn(&sys::self_exe(), &["settings"]);
             sys::quit("panel")
         }
         Msg::Lock => {

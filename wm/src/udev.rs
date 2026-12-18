@@ -172,8 +172,13 @@ pub fn init_udev(event_loop: &mut EventLoop<'static, CalloopData>, data: &mut Ca
     libinput.udev_assign_seat(&seat).map_err(|_| "cannot read input devices")?;
     let input_backend = LibinputInputBackend::new(libinput.clone());
     event_loop.handle().insert_source(input_backend, |mut event, _, data| {
-        if let InputEvent::DeviceAdded { device } = &mut event {
-            configure_input(device);
+        match &mut event {
+            InputEvent::DeviceAdded { device } => {
+                crate::input::configure_device(device.clone(), &data.state.theme);
+                data.state.input_devices.push(device.clone());
+            }
+            InputEvent::DeviceRemoved { device } => data.state.input_devices.retain(|d| d != device),
+            _ => {}
         }
         if let Some(Action::Vt(n)) = data.state.process_input_event(event) {
             if let Some(udev) = data.udev.as_mut() {
@@ -211,15 +216,6 @@ pub fn init_udev(event_loop: &mut EventLoop<'static, CalloopData>, data: &mut Ca
 
     data.state.redraw();
     Ok(())
-}
-
-/// Tap to click and natural scrolling on touchpads, like the mockup's defaults.
-fn configure_input(device: &mut smithay::reexports::input::Device) {
-    if device.config_tap_finger_count() > 0 {
-        let _ = device.config_tap_set_enabled(true);
-        let _ = device.config_scroll_set_natural_scroll_enabled(true);
-        let _ = device.config_dwt_set_enabled(true);
-    }
 }
 
 fn device_added(data: &mut CalloopData, node: DrmNode, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
@@ -357,7 +353,11 @@ fn connector_connected(data: &mut CalloopData, node: DrmNode, info: connector::I
     let global = output.create_global::<Wm>(&data.state.display_handle);
     let wl_mode = WlMode::from(mode);
     output.set_preferred(wl_mode);
-    output.change_current_state(Some(wl_mode), Some(Transform::Normal), Some(smithay::output::Scale::Integer(guess_scale(&info, mode.size()))), None);
+    let scale = match data.state.theme.scale {
+        s if s > 0.0 => smithay::output::Scale::Fractional(s),
+        _ => smithay::output::Scale::Integer(guess_scale(&info, mode.size())),
+    };
+    output.change_current_state(Some(wl_mode), Some(Transform::Normal), Some(scale), None);
 
     let mut renderer = match udev.gpus.single_renderer(&device.render_node.unwrap_or(primary)) {
         Ok(r) => r,

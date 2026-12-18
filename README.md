@@ -95,6 +95,18 @@ Les dépôts sont construits par `.github/workflows/release.yml` à chaque tag
 
 Les chiffres marchent aussi en AZERTY (&, é, ", ').
 
+## Premier démarrage et Réglages
+
+Au premier démarrage, un assistant de bienvenue règle l'essentiel : clavier,
+couleurs, fond d'écran, barre (position et transparence), puis montre les
+raccourcis. Tout s'applique en direct.
+
+**Réglages** (Super+H) : Apparence (accent, fond, fond d'écran, police,
+animations), Barre (haut/bas, taille, **transparence**, horloge, batterie),
+Affichage (échelle, luminosité, mode nuit), Son, Connexions (Wi-Fi,
+Bluetooth), Clavier et souris (disposition, vitesse, défilement naturel,
+toucher pour cliquer, raccourcis), Énergie, Date et heure, À propos.
+
 ## Fond d'écran
 
 Clic droit sur le bureau → **Wallpaper** : un carrousel avec l'image
@@ -123,8 +135,7 @@ popup musique, le menu d'alimentation. Testé en mode imbriqué
 
 Pas encore : le mode matériel (`--tty`) est écrit mais **pas encore testé sur
 une vraie machine** ; l'aperçu Super+A, la capture d'écran, le verrouillage
-intégré, XWayland, l'app Réglages
-graphique, Fichiers, la Boutique, l'écran de connexion, les widgets. Merci
+intégré, XWayland, Fichiers, la Boutique, l'écran de connexion, les widgets. Merci
 d'ouvrir une issue si quelque chose casse.
 
 ## Développement

@@ -43,7 +43,7 @@ fn update(_: &mut Menu, m: Msg) -> Task<Msg> {
             std::process::exit(0)
         }
         Msg::Settings => {
-            Config::open_in_editor();
+            sys::spawn(&sys::self_exe(), &["settings"]);
             sys::quit(NAME)
         }
         Msg::Close => sys::quit(NAME),

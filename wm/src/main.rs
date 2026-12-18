@@ -67,6 +67,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     wallpaper::watch_config(&data.state.loop_handle);
+    if data.state.theme.scale > 0.0 {
+        let scale = data.state.theme.scale;
+        data.state.apply_scale(scale);
+    }
     if let Err(e) = ipc::init(&data.state.loop_handle) {
         tracing::warn!("advina-wm socket: {e}");
     }
@@ -100,6 +104,8 @@ fn import_environment() {
 fn startup(wm: &Wm) {
     let run = |cmd: &str| actions::spawn(&["sh".into(), "-c".into(), cmd.into()], &wm.socket_name);
     run("advina bar");
+    // The welcome shows only until it has been finished once.
+    run("advina welcome --first-run");
     run("command -v cliphist >/dev/null && wl-paste --watch cliphist store");
     if let Ok(extra) = std::env::var("ADVINA_WM_STARTUP") {
         run(&extra);

@@ -68,6 +68,8 @@ pub struct Wm {
     pub hover: Option<(Window, crate::deco::Button)>,
     /// The desktop picture of each screen.
     pub wallpapers: crate::wallpaper::Wallpapers,
+    /// Mice and touchpads (hardware mode), re-configured when settings change.
+    pub input_devices: Vec<smithay::reexports::input::Device>,
 
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
@@ -105,12 +107,15 @@ impl Wm {
             DataControlState::new::<Self, _>(&dh, Some(&primary_selection_state), |_| true);
         let viewporter_state = ViewporterState::new::<Self>(&dh);
 
+        let theme = crate::theme::Theme::load();
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, seat_name);
-        seat.add_keyboard(keyboard_config(), 300, 30).expect("keyboard layout");
+        let layout = XkbConfig { layout: &theme.keyboard_layout, ..XkbConfig::default() };
+        seat.add_keyboard(layout, 300, 30)
+            .or_else(|_| seat.add_keyboard(XkbConfig::default(), 300, 30))
+            .expect("keyboard layout");
         seat.add_pointer();
 
         let socket_name = Self::init_wayland_listener(display, event_loop);
-        let theme = crate::theme::Theme::load();
         let font = crate::deco::load_font(&theme.font).or_else(|| crate::deco::load_font("sans"));
 
         Self {
@@ -129,6 +134,7 @@ impl Wm {
             font,
             hover: None,
             wallpapers: crate::wallpaper::Wallpapers::new(&event_loop.handle()),
+            input_devices: Vec::new(),
             socket_name,
             compositor_state,
             xdg_shell_state,
@@ -226,10 +232,6 @@ impl Wm {
 }
 
 /// Keyboard layout from XKB_DEFAULT_LAYOUT etc, or the system default.
-fn keyboard_config() -> XkbConfig<'static> {
-    XkbConfig::default()
-}
-
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,

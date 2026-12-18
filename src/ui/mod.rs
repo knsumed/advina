@@ -7,6 +7,8 @@ pub mod music;
 pub mod panel;
 pub mod power;
 pub mod search;
+pub mod settings;
+pub mod welcome;
 pub mod wallpapers;
 
 use crate::theme::Palette;
@@ -72,7 +74,6 @@ pub mod icon {
     pub const SUN: &str = "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4";
     pub const MUSIC: &str = "M9 18V6l11-2v12M9 18a3 3 0 1 1-6 0a3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0a3 3 0 0 1 6 0z";
     pub const POWER: &str = "M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0";
-    pub const APPS: &str = "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z";
     pub const LOCK: &str = "M6 11h12v10H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3";
     pub const SETTINGS: &str = "M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4";
     pub const SEARCH: &str = "M11 4.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM16 16l4 4";
@@ -82,6 +83,11 @@ pub mod icon {
     pub const NEXT: &str = "M18 5v14M5 5v14l11-7z";
     pub const BATTERY: &str = "M3 7h15a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H3zM22 10v4M6 10h8v4H6z";
     pub const CLIP: &str = "M9 4h6v3H9zM7 5.5H5v15h14v-15h-2";
+}
+
+/// The advina logo: three rounded brown stars.
+pub fn logo<'a>(size: f32) -> Svg<'a> {
+    svg(svg::Handle::from_memory(include_bytes!("../../assets/logo.svg").as_slice())).width(size).height(size)
 }
 
 pub fn icon<'a>(path: &str, color: Color, size: f32) -> Svg<'a> {
@@ -150,8 +156,15 @@ use iced_layershell::reexport::{Anchor, KeyboardInteractivity};
 use iced_layershell::settings::{LayerShellSettings, Settings};
 
 /// Settings for a popup anchored to a screen edge. `margin` is (top, right, bottom, left).
-pub fn popup_settings(anchor: Anchor, size: (u32, u32), margin: (i32, i32, i32, i32), keyboard: KeyboardInteractivity) -> Settings {
-    let font = crate::theme::Config::load().font;
+pub fn popup_settings(mut anchor: Anchor, size: (u32, u32), mut margin: (i32, i32, i32, i32), keyboard: KeyboardInteractivity) -> Settings {
+    let cfg = crate::theme::Config::load();
+    // Corner popups open next to the bar, wherever it is.
+    let corner = anchor.contains(Anchor::Top) && !anchor.contains(Anchor::Bottom) && (anchor.contains(Anchor::Left) || anchor.contains(Anchor::Right));
+    if corner && cfg.bar_at_bottom() {
+        anchor = (anchor - Anchor::Top) | Anchor::Bottom;
+        margin = (margin.2, margin.1, margin.0, margin.3);
+    }
+    let font = cfg.font;
     Settings {
         default_font: iced::Font::with_name(Box::leak(font.into_boxed_str())),
         antialiasing: true,
