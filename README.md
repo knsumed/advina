@@ -5,7 +5,7 @@ Un environnement de bureau Linux minimaliste, arrondi, écrit en Rust, de zéro.
 
 advina est un **DE complet**, comme GNOME ou KDE, mais à nous :
 
-- **advina-wm** : notre propre compositeur Wayland (comme KWin ou Mutter),
+- **advina-compositor** : notre propre compositeur Wayland (comme KWin ou Mutter),
   construit sur la bibliothèque [smithay](https://github.com/Smithay/smithay).
   Fenêtres flottantes (pas de tiling), barres de titre avec fermer / réduire /
   plein écran **à gauche**, bordure de la couleur d'accent, coins arrondis,
@@ -34,7 +34,7 @@ cd advina
 ```
 
 Le script installe les paquets nécessaires, Rust si besoin, compile advina et
-advina-wm, les installe dans `/usr/local`, ajoute la session « advina » à
+advina-compositor, les installe dans `/usr/local`, ajoute la session « advina » à
 l'écran de connexion et écrit `~/.config/advina/config.toml`.
 Ensuite : déconnexion, choisir **advina** sur l'écran de connexion, reconnexion.
 
@@ -119,7 +119,7 @@ veille.
 
 Le mot de passe est vérifié par PAM (service `/etc/pam.d/advina-lock`,
 installé avec advina). Le verrouillage passe par le protocole
-ext-session-lock : si l'écran de verrouillage plante, advina-wm garde la
+ext-session-lock : si l'écran de verrouillage plante, advina-compositor garde la
 session verrouillée (écran vide) ; depuis une console (Ctrl+Alt+F2),
 `WAYLAND_DISPLAY=wayland-1 advina lock` le fait revenir.
 
@@ -148,7 +148,7 @@ Fait : le compositeur (fenêtres, décorations, bureaux, layer-shell pour la
 barre, presse-papiers, verrouillage), la barre, le panneau rapide, la
 recherche floue, le popup musique, le menu d'alimentation, l'écran de
 verrouillage, les Réglages et l'assistant de bienvenue. Testé en mode imbriqué
-(`advina-wm --nested`).
+(`advina-compositor --nested`).
 
 Pas encore : le mode matériel (`--tty`) est écrit mais **pas encore testé sur
 une vraie machine** ; l'aperçu Super+A, la capture d'écran,
@@ -160,10 +160,10 @@ d'ouvrir une issue si quelque chose casse.
 ```sh
 cargo build --workspace
 cargo test --workspace
-advina-wm --nested     # dans une session existante, ouvre une fenêtre
+advina-compositor --nested     # dans une session existante, ouvre une fenêtre
 ```
 
-advina-wm écoute sur `$XDG_RUNTIME_DIR/advina-wm.sock`
+advina-compositor écoute sur `$XDG_RUNTIME_DIR/advina-compositor.sock`
 (`workspaces`, `workspace N`, `close`, `quit`).
 
 ---
@@ -171,7 +171,7 @@ advina-wm écoute sur `$XDG_RUNTIME_DIR/advina-wm.sock`
 ### English
 
 advina is a full desktop environment written from scratch in Rust: its own
-Wayland compositor (advina-wm, built on smithay; floating windows, title
+Wayland compositor (advina-compositor, built on smithay; floating windows, title
 buttons on the left, accent-coloured borders, rounded corners, shadows) plus
 the advina shell (bar, quick panel, search, music, power menu).
 

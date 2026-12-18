@@ -233,13 +233,13 @@ pub fn player(cmd: &str) {
     spawn("playerctl", &[cmd]);
 }
 
-// ---------- workspaces (advina-wm socket)
+// ---------- workspaces (advina-compositor socket)
 
 /// Send one command to the compositor and return its answer.
 pub fn wm(cmd: &str) -> Option<String> {
     use std::io::{Read, Write};
     let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    let mut s = std::os::unix::net::UnixStream::connect(dir.join("advina-wm.sock")).ok()?;
+    let mut s = std::os::unix::net::UnixStream::connect(dir.join("advina-compositor.sock")).ok()?;
     s.set_read_timeout(Some(std::time::Duration::from_millis(300))).ok()?;
     s.write_all(format!("{cmd}\n").as_bytes()).ok()?;
     let mut out = String::new();
@@ -255,7 +255,7 @@ pub fn workspaces() -> Vec<(u8, bool)> {
     }
 }
 
-/// Parses the "<n> <current> <busy>" lines from advina-wm.
+/// Parses the "<n> <current> <busy>" lines from advina-compositor.
 pub fn parse_workspaces(text: &str) -> Vec<(u8, bool)> {
     text.lines()
         .filter_map(|l| {

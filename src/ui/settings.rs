@@ -148,7 +148,7 @@ fn about() -> Vec<(&'static str, String)> {
     let host = std::fs::read_to_string("/etc/hostname").map(|s| s.trim().to_string()).unwrap_or_default();
     vec![
         ("Desktop", format!("advina {}", env!("CARGO_PKG_VERSION"))),
-        ("Window manager", "advina-wm".into()),
+        ("Window manager", "advina-compositor".into()),
         ("System", os),
         ("Kernel", read("uname", &["-r"]).unwrap_or_default()),
         ("Processor", cpu),

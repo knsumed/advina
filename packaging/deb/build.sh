@@ -29,7 +29,7 @@ Depends: libc6 (>= 2.36), libgcc-s1, libwayland-client0, libwayland-egl1, libxkb
 Recommends: pipewire, wireplumber, brightnessctl, network-manager, bluez, playerctl, power-profiles-daemon, wlsunset, cliphist, wl-clipboard, foot, xdg-utils, adwaita-icon-theme, dbus-user-session, xdg-desktop-portal-gtk
 Description: minimalist rounded desktop environment
  advina is a Wayland desktop environment written in Rust: its own window
- manager (advina-wm) with floating windows and workspaces, a top bar, quick
+ manager (advina-compositor) with floating windows and workspaces, a top bar, quick
  panel, app search, music popup and power menu.
  Pick "advina" on the login screen after installing.
 CONTROL

@@ -1,6 +1,6 @@
 //! A tiny text socket so the shell can talk to the compositor.
 //!
-//! `$XDG_RUNTIME_DIR/advina-wm.sock`, one command per connection:
+//! `$XDG_RUNTIME_DIR/advina-compositor.sock`, one command per connection:
 //!   workspaces      -> one line per workspace: "<n> <current 0|1> <busy 0|1>"
 //!   workspace <n>   -> switch to workspace n (starting at 1)
 //!   close           -> close the focused window
@@ -17,7 +17,7 @@ use crate::{actions::Action, state::Wm, CalloopData};
 
 pub fn socket_path() -> PathBuf {
     let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    dir.join("advina-wm.sock")
+    dir.join("advina-compositor.sock")
 }
 
 pub fn init(handle: &LoopHandle<'static, CalloopData>) -> std::io::Result<()> {

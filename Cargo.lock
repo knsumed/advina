@@ -41,15 +41,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "advina-wallpaper"
-version = "0.1.0"
-dependencies = [
- "image",
- "tiny-skia",
-]
-
-[[package]]
-name = "advina-wm"
+name = "advina-compositor"
 version = "0.1.0"
 dependencies = [
  "advina-wallpaper",
@@ -61,6 +53,14 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "xcursor",
+]
+
+[[package]]
+name = "advina-wallpaper"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "tiny-skia",
 ]
 
 [[package]]

@@ -1,4 +1,4 @@
-//! advina-wm: the compositor of the advina desktop.
+//! advina-compositor: the compositor of the advina desktop.
 //!
 //! It shows windows (floating, like a classic desktop), gives them rounded
 //! corners and shadows later on, runs the workspaces and shortcuts, and
@@ -34,17 +34,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Ok(filter) = tracing_subscriber::EnvFilter::try_from_default_env() {
         tracing_subscriber::fmt().with_env_filter(filter).init();
     } else {
-        tracing_subscriber::fmt().with_env_filter("warn,advina_wm=info").init();
+        tracing_subscriber::fmt().with_env_filter("warn,advina_compositor=info").init();
     }
 
     let arg = std::env::args().nth(1);
     match arg.as_deref() {
         Some("--version") => {
-            println!("advina-wm {}", env!("CARGO_PKG_VERSION"));
+            println!("advina-compositor {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
         Some("-h" | "--help") => {
-            println!("usage: advina-wm [--nested | --tty]\n\nWithout an option, it opens as a window inside another desktop if one is running, otherwise it takes over the screen.");
+            println!("usage: advina-compositor [--nested | --tty]\n\nWithout an option, it opens as a window inside another desktop if one is running, otherwise it takes over the screen.");
             return Ok(());
         }
         _ => {}
@@ -74,7 +74,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         data.state.apply_scale(scale);
     }
     if let Err(e) = ipc::init(&data.state.loop_handle) {
-        tracing::warn!("advina-wm socket: {e}");
+        tracing::warn!("advina-compositor socket: {e}");
     }
 
     // Everything started from here talks to us.

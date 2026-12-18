@@ -1,6 +1,6 @@
 //! Screen locking (ext-session-lock-v1).
 //!
-//! `advina lock` asks to lock; from then on advina-wm shows nothing but the
+//! `advina lock` asks to lock; from then on advina-compositor shows nothing but the
 //! lock surfaces and sends all input to them. If the lock screen crashes the
 //! session stays locked (the screens stay blank), and running `advina lock`
 //! again replaces it — the same rules as GNOME and KDE.

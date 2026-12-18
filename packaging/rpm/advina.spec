@@ -50,7 +50,7 @@ Recommends:     xdg-desktop-portal-gtk
 
 %description
 advina is a desktop environment written in Rust: its own Wayland compositor
-(advina-wm) with a top bar, quick panel, app search, music popup and power
+(advina-compositor) with a top bar, quick panel, app search, music popup and power
 menu. Pick "advina" on the login screen after installing.
 
 %prep
@@ -69,7 +69,7 @@ mkdir -p %{buildroot}%{_datadir}/fonts/advina
 %license LICENSE
 %doc README.md
 %{_bindir}/advina
-%{_bindir}/advina-wm
+%{_bindir}/advina-compositor
 %{_bindir}/advina-session
 %{_datadir}/wayland-sessions/advina.desktop
 %{_datadir}/advina/

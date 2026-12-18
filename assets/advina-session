@@ -10,4 +10,4 @@ export ELECTRON_OZONE_PLATFORM_HINT=auto
 if command -v gsettings >/dev/null 2>&1; then
     gsettings set org.gnome.desktop.wm.preferences button-layout 'close,minimize,maximize:' 2>/dev/null
 fi
-exec advina-wm
+exec advina-compositor

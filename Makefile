@@ -12,7 +12,7 @@ PAMDIR ?= /etc/pam.d
 PAMFILE ?= $(if $(wildcard /etc/pam.d/common-auth),assets/pam/advina-lock.debian,assets/pam/advina-lock)
 CARGO ?= cargo
 BIN = target/release/advina
-WM = target/release/advina-wm
+COMPOSITOR = target/release/advina-compositor
 FONT = assets/fonts/Outfit.ttf
 FONT_URL = https://github.com/google/fonts/raw/main/ofl/outfit/Outfit%5Bwght%5D.ttf
 
@@ -30,9 +30,9 @@ font:
 
 install:
 	install -Dm755 $(BIN) $(DESTDIR)$(PREFIX)/bin/advina
-	install -Dm755 $(WM) $(DESTDIR)$(PREFIX)/bin/advina-wm
+	install -Dm755 $(COMPOSITOR) $(DESTDIR)$(PREFIX)/bin/advina-compositor
 	install -Dm755 assets/advina-session $(DESTDIR)$(PREFIX)/bin/advina-session
-	sed -i 's|^exec advina-wm|exec $(PREFIX)/bin/advina-wm|' $(DESTDIR)$(PREFIX)/bin/advina-session
+	sed -i 's|^exec advina-compositor|exec $(PREFIX)/bin/advina-compositor|' $(DESTDIR)$(PREFIX)/bin/advina-session
 	install -d $(DESTDIR)$(SESSIONDIR)
 	sed 's|^Exec=.*|Exec=$(PREFIX)/bin/advina-session|' assets/advina.desktop >$(DESTDIR)$(SESSIONDIR)/advina.desktop
 	chmod 644 $(DESTDIR)$(SESSIONDIR)/advina.desktop
@@ -46,7 +46,8 @@ install:
 	if [ -s $(FONT) ]; then install -Dm644 $(FONT) $(DESTDIR)$(PREFIX)/share/fonts/advina/Outfit.ttf; fi
 
 uninstall:
-	rm -f $(DESTDIR)$(PREFIX)/bin/advina $(DESTDIR)$(PREFIX)/bin/advina-wm $(DESTDIR)$(PREFIX)/bin/advina-session
+	# advina-wm is the old name of advina-compositor.
+	rm -f $(DESTDIR)$(PREFIX)/bin/advina $(DESTDIR)$(PREFIX)/bin/advina-compositor $(DESTDIR)$(PREFIX)/bin/advina-wm $(DESTDIR)$(PREFIX)/bin/advina-session
 	rm -f $(DESTDIR)$(SESSIONDIR)/advina.desktop $(DESTDIR)$(PAMDIR)/advina-lock
 	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina.svg $(DESTDIR)$(PREFIX)/share/applications/advina-settings.desktop
 	rm -rf $(DESTDIR)$(PREFIX)/share/advina $(DESTDIR)$(PREFIX)/share/doc/advina

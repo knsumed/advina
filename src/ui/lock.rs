@@ -3,7 +3,7 @@
 //! user pill, the password field with its round accent button, the music
 //! card when something plays, and the power button.
 //!
-//! It locks through ext-session-lock, so advina-wm shows nothing else and
+//! It locks through ext-session-lock, so advina-compositor shows nothing else and
 //! keeps every screen locked even if this program crashes.
 
 use super::{icon, pill, turning_badge};
