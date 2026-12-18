@@ -30,6 +30,7 @@ Requires:       mesa-libgbm
 Requires:       libinput
 Requires:       libseat
 Requires:       libdrm
+Requires:       pam
 Recommends:     pipewire
 Recommends:     wireplumber
 Recommends:     brightnessctl
@@ -40,8 +41,6 @@ Recommends:     power-profiles-daemon
 Recommends:     wlsunset
 Recommends:     cliphist
 Recommends:     wl-clipboard
-Recommends:     swaylock
-Recommends:     swayidle
 Recommends:     foot
 Recommends:     xdg-utils
 Recommends:     adwaita-cursor-theme
@@ -77,3 +76,4 @@ mkdir -p %{buildroot}%{_datadir}/fonts/advina
 %{_datadir}/icons/hicolor/scalable/apps/advina.svg
 %{_datadir}/applications/advina-settings.desktop
 %{_datadir}/fonts/advina/
+%config(noreplace) %{_sysconfdir}/pam.d/advina-lock

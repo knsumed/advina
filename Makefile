@@ -6,6 +6,10 @@ PREFIX ?= /usr/local
 # Login screens look for sessions here; install.sh points it at /usr/share.
 SESSIONDIR ?= $(PREFIX)/share/wayland-sessions
 DESTDIR ?=
+# The lock screen's PAM service; Debian-style files are picked when the
+# build machine has /etc/pam.d/common-auth.
+PAMDIR ?= /etc/pam.d
+PAMFILE ?= $(if $(wildcard /etc/pam.d/common-auth),assets/pam/advina-lock.debian,assets/pam/advina-lock)
 CARGO ?= cargo
 BIN = target/release/advina
 WM = target/release/advina-wm
@@ -36,13 +40,14 @@ install:
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/advina/wallpapers assets/wallpapers/*
 	install -Dm644 assets/logo.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina.svg
 	install -Dm644 assets/advina-settings.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-settings.desktop
+	install -Dm644 $(PAMFILE) $(DESTDIR)$(PAMDIR)/advina-lock
 	install -Dm644 README.md $(DESTDIR)$(PREFIX)/share/doc/advina/README.md
 	install -Dm644 LICENSE $(DESTDIR)$(PREFIX)/share/licenses/advina/LICENSE
 	if [ -s $(FONT) ]; then install -Dm644 $(FONT) $(DESTDIR)$(PREFIX)/share/fonts/advina/Outfit.ttf; fi
 
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/advina $(DESTDIR)$(PREFIX)/bin/advina-wm $(DESTDIR)$(PREFIX)/bin/advina-session
-	rm -f $(DESTDIR)$(SESSIONDIR)/advina.desktop
+	rm -f $(DESTDIR)$(SESSIONDIR)/advina.desktop $(DESTDIR)$(PAMDIR)/advina-lock
 	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina.svg $(DESTDIR)$(PREFIX)/share/applications/advina-settings.desktop
 	rm -rf $(DESTDIR)$(PREFIX)/share/advina $(DESTDIR)$(PREFIX)/share/doc/advina
 	rm -rf $(DESTDIR)$(PREFIX)/share/licenses/advina $(DESTDIR)$(PREFIX)/share/fonts/advina

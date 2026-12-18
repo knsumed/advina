@@ -187,10 +187,12 @@ pub fn set_power_profile(p: &str) {
 
 pub fn power_action(a: &str) {
     match a {
-        "sleep" => spawn("systemctl", &["suspend"]),
+        // Lock before sleeping (does nothing if already locked), so waking
+        // up never shows the desktop.
+        "sleep" => spawn_shell(&format!("'{}' lock & sleep 1; systemctl suspend", self_exe())),
         "restart" => spawn("systemctl", &["reboot"]),
         "shutdown" => spawn("systemctl", &["poweroff"]),
-        "lock" => spawn("loginctl", &["lock-session"]),
+        "lock" => spawn(&self_exe(), &["lock"]),
         "logout" => {
             let _ = wm("quit");
         }

@@ -19,7 +19,7 @@ mod theme;
 mod ui;
 
 fn usage() {
-    eprintln!("usage: advina <bar|panel|search|music|power|wallpapers|menu|settings|welcome>");
+    eprintln!("usage: advina <bar|panel|search|music|power|wallpapers|menu|settings|welcome|lock>");
 }
 
 fn main() {
@@ -64,6 +64,20 @@ fn main() {
             let r = ui::welcome::run(first_run);
             sys::release_instance("welcome");
             r
+        }
+        "lock" => {
+            // One lock screen at a time; the compositor keeps the session
+            // locked until it says the password was right.
+            if sys::already_running("lock") {
+                return;
+            }
+            let r = ui::lock::run();
+            sys::release_instance("lock");
+            if let Err(e) = r {
+                eprintln!("advina lock: {e}");
+                std::process::exit(1);
+            }
+            Ok(())
         }
         "settings-file" => {
             theme::Config::open_in_editor();

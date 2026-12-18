@@ -207,7 +207,10 @@ pub fn watch_idle(handle: &smithay::reexports::calloop::LoopHandle<'static, Call
                 tracing::info!("idle for {minutes} min: going to sleep");
                 // Count from now, so waking up does not send it back to sleep.
                 wm.last_input = Instant::now();
-                crate::actions::spawn(&["systemctl".into(), "suspend".into()], &wm.socket_name);
+                // Lock first and give the lock screen a moment to draw, so
+                // waking up never shows the desktop.
+                let line = if wm.locked { "systemctl suspend" } else { "advina lock & sleep 1; systemctl suspend" };
+                crate::actions::spawn(&["sh".into(), "-c".into(), line.into()], &wm.socket_name);
             }
             TimeoutAction::ToDuration(every)
         })

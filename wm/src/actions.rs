@@ -76,7 +76,7 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
         keysyms::KEY_f | keysyms::KEY_F if mods.shift => Action::ToggleFullscreen,
         keysyms::KEY_f | keysyms::KEY_F => Action::ToggleMaximize,
         keysyms::KEY_m | keysyms::KEY_M => Action::Minimize,
-        keysyms::KEY_l | keysyms::KEY_L => sh("loginctl lock-session"),
+        keysyms::KEY_l | keysyms::KEY_L => Action::Spawn(vec!["advina".into(), "lock".into()]),
         _ => return None,
     };
     Some(action)

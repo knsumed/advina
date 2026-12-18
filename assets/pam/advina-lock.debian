@@ -1,0 +1,4 @@
+#%PAM-1.0
+# advina lock screen (Debian and Ubuntu)
+@include common-auth
+@include common-account

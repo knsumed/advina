@@ -6,7 +6,8 @@ pkgdesc="Minimalist rounded desktop environment with its own window manager"
 arch=('x86_64' 'aarch64')
 url="https://github.com/knsumed/advina"
 license=('MIT' 'OFL-1.1')
-depends=('wayland' 'libxkbcommon' 'libglvnd' 'mesa' 'libinput' 'seatd' 'libdrm' 'systemd-libs' 'gcc-libs' 'glibc')
+depends=('wayland' 'libxkbcommon' 'libglvnd' 'mesa' 'libinput' 'seatd' 'libdrm' 'systemd-libs' 'gcc-libs' 'glibc' 'pam')
+backup=('etc/pam.d/advina-lock')
 makedepends=('cargo' 'git' 'make' 'curl')
 optdepends=(
   'pipewire: sound'
@@ -19,8 +20,6 @@ optdepends=(
   'wlsunset: night light'
   'cliphist: clipboard history'
   'wl-clipboard: clipboard history'
-  'swaylock: screen lock'
-  'swayidle: screen lock'
   'foot: terminal'
   'xdg-utils: open the settings file'
   'adwaita-cursors: cursor theme'

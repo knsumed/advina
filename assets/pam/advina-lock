@@ -1,0 +1,4 @@
+#%PAM-1.0
+# advina lock screen
+auth     include  system-auth
+account  include  system-auth

@@ -109,6 +109,20 @@ souris (disposition, touche Super, vitesse, défilement naturel, toucher pour
 cliquer, raccourcis), Énergie (mode, mise en veille automatique), Date et
 heure, Utilisateurs, À propos.
 
+## Écran de verrouillage
+
+Super+L, « Lock » dans le menu d'alimentation, ou `advina lock`. Le fond
+d'écran assombri, l'horloge dans son badge ondulé qui tourne doucement (un
+clic montre la date), votre nom, le mot de passe, la musique en cours et le
+bouton d'alimentation. L'écran se verrouille aussi avant chaque mise en
+veille.
+
+Le mot de passe est vérifié par PAM (service `/etc/pam.d/advina-lock`,
+installé avec advina). Le verrouillage passe par le protocole
+ext-session-lock : si l'écran de verrouillage plante, advina-wm garde la
+session verrouillée (écran vide) ; depuis une console (Ctrl+Alt+F2),
+`WAYLAND_DISPLAY=wayland-1 advina lock` le fait revenir.
+
 ## Fond d'écran
 
 Clic droit sur le bureau → **Wallpaper** : un carrousel avec l'image
@@ -131,13 +145,14 @@ wallpaper = "advina"  # ou haze, ember…, ou le chemin d'une image
 ## Ce qui marche / ce qui manque
 
 Fait : le compositeur (fenêtres, décorations, bureaux, layer-shell pour la
-barre, presse-papiers), la barre, le panneau rapide, la recherche floue, le
-popup musique, le menu d'alimentation. Testé en mode imbriqué
+barre, presse-papiers, verrouillage), la barre, le panneau rapide, la
+recherche floue, le popup musique, le menu d'alimentation, l'écran de
+verrouillage, les Réglages et l'assistant de bienvenue. Testé en mode imbriqué
 (`advina-wm --nested`).
 
 Pas encore : le mode matériel (`--tty`) est écrit mais **pas encore testé sur
-une vraie machine** ; l'aperçu Super+A, la capture d'écran, le verrouillage
-intégré, XWayland, Fichiers, la Boutique, l'écran de connexion, les widgets. Merci
+une vraie machine** ; l'aperçu Super+A, la capture d'écran,
+XWayland, Fichiers, la Boutique, l'écran de connexion, les widgets. Merci
 d'ouvrir une issue si quelque chose casse.
 
 ## Développement
