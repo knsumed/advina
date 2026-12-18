@@ -44,7 +44,35 @@ Ensuite : déconnexion, choisir **advina** sur l'écran de connexion, reconnexio
 | `ADVINA_PREFIX=/usr` | Dossier d'installation (défaut `/usr/local`) |
 | `ADVINA_BRANCH=main` | Branche à installer |
 
-Les paquets `.deb`, `.rpm` et Arch se construisent avec `packaging/`.
+### Avec le gestionnaire de paquets
+
+Debian / Ubuntu :
+
+```sh
+curl -fsSL https://knsumed.github.io/advina/advina.gpg | sudo tee /usr/share/keyrings/advina.gpg >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/advina.gpg] https://knsumed.github.io/advina/deb stable main" | sudo tee /etc/apt/sources.list.d/advina.list
+sudo apt update && sudo apt install advina
+```
+
+Fedora :
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/advina.repo https://knsumed.github.io/advina/rpm/advina.repo
+sudo dnf install advina
+```
+
+Arch : ajouter à `/etc/pacman.conf`
+
+```ini
+[advina]
+SigLevel = Optional TrustAll
+Server = https://knsumed.github.io/advina/arch/$arch
+```
+
+puis `sudo pacman -Sy advina`.
+
+Les dépôts sont construits par `.github/workflows/release.yml` à chaque tag
+`v*`.
 
 ## Raccourcis
 

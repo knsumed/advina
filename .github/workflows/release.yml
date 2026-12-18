@@ -1,0 +1,157 @@
+# On a tag v*, build the .deb, .rpm and Arch packages, attach them to a
+# GitHub release, and publish signed apt / dnf / pacman repositories on
+# GitHub Pages (https://knsumed.github.io/advina/).
+#
+# One-time setup in the repository settings:
+#   - Settings > Pages > Source: GitHub Actions
+#   - Settings > Secrets > Actions: ADVINA_GPG_KEY = an armored private key
+#     without passphrase (gpg --armor --export-secret-keys <id>)
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  deb:
+    runs-on: ubuntu-latest
+    container: debian:bookworm
+    steps:
+      - name: Build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl git make \
+            pkg-config libwayland-dev libxkbcommon-dev libudev-dev libinput-dev libgbm-dev \
+            libseat-dev libdrm-dev libegl-dev libgles-dev
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+      - name: Build
+        run: |
+          . "$HOME/.cargo/env"
+          bash packaging/deb/build.sh dist
+      - uses: actions/upload-artifact@v4
+        with: { name: deb, path: dist/*.deb }
+
+  rpm:
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - name: Tools
+        run: dnf install -y rpm-build 'dnf-command(builddep)' tar gzip git
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          VER="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          sed -i "s/^Version:.*/Version:        $VER/" packaging/rpm/advina.spec
+          dnf builddep -y packaging/rpm/advina.spec
+          mkdir -p ~/rpmbuild/SOURCES
+          tar --exclude=./.git --exclude=./target --transform "s,^\.,advina-$VER," \
+            -czf ~/rpmbuild/SOURCES/advina-$VER.tar.gz .
+          rpmbuild -bb packaging/rpm/advina.spec
+          mkdir -p dist && cp ~/rpmbuild/RPMS/*/*.rpm dist/
+      - uses: actions/upload-artifact@v4
+        with: { name: rpm, path: dist/*.rpm }
+
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Tools
+        run: |
+          pacman -Syu --noconfirm --needed git cargo make curl wayland libxkbcommon libglvnd mesa \
+            libinput seatd libdrm systemd-libs
+          useradd -m builder
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          VER="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          mkdir -p /tmp/pkg && cp packaging/arch/PKGBUILD /tmp/pkg/
+          sed -i "s/^pkgver=.*/pkgver=$VER/" /tmp/pkg/PKGBUILD
+          # Build from this checkout instead of downloading the tag tarball.
+          tar --exclude=./.git --exclude=./target --transform "s,^\.,advina-$VER," \
+            -czf /tmp/pkg/advina-$VER.tar.gz .
+          chown -R builder /tmp/pkg
+          cd /tmp/pkg && sudo -u builder makepkg --nodeps --noconfirm
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp /tmp/pkg/*.pkg.tar.zst "$GITHUB_WORKSPACE/dist/"
+          cd "$GITHUB_WORKSPACE/dist" && repo-add advina.db.tar.gz *.pkg.tar.zst
+          # Pages does not serve symlinks: replace them with copies.
+          cp --remove-destination advina.db.tar.gz advina.db
+          cp --remove-destination advina.files.tar.gz advina.files
+      - uses: actions/upload-artifact@v4
+        with: { name: arch, path: "dist/*" }
+
+  publish:
+    needs: [deb, rpm, arch]
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: in }
+      - name: Tools
+        run: sudo apt-get update && sudo apt-get install -y apt-utils createrepo-c gnupg
+      - name: Signing key
+        env: { ADVINA_GPG_KEY: "${{ secrets.ADVINA_GPG_KEY }}" }
+        run: |
+          [ -n "$ADVINA_GPG_KEY" ] || { echo "::error::secret ADVINA_GPG_KEY is missing"; exit 1; }
+          echo "$ADVINA_GPG_KEY" | gpg --batch --import
+          echo "KEYID=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/{print $5; exit}')" >> "$GITHUB_ENV"
+      - name: Repositories
+        run: |
+          set -eu
+          SITE="$PWD/site"; BASE="https://knsumed.github.io/advina"
+          mkdir -p "$SITE"
+          gpg --export "$KEYID" > "$SITE/advina.gpg"
+          gpg --armor --export "$KEYID" > "$SITE/advina.asc"
+
+          # apt
+          mkdir -p "$SITE/deb/pool/main" "$SITE/deb/dists/stable/main/binary-amd64"
+          cp in/deb/*.deb "$SITE/deb/pool/main/"
+          cd "$SITE/deb"
+          apt-ftparchive packages pool > dists/stable/main/binary-amd64/Packages
+          gzip -k9 dists/stable/main/binary-amd64/Packages
+          apt-ftparchive -o APT::FTPArchive::Release::Origin=advina \
+            -o APT::FTPArchive::Release::Label=advina -o APT::FTPArchive::Release::Suite=stable \
+            -o APT::FTPArchive::Release::Codename=stable -o APT::FTPArchive::Release::Architectures=amd64 \
+            -o APT::FTPArchive::Release::Components=main release dists/stable > dists/stable/Release
+          gpg --batch --yes -u "$KEYID" --clearsign -o dists/stable/InRelease dists/stable/Release
+          gpg --batch --yes -u "$KEYID" -abs -o dists/stable/Release.gpg dists/stable/Release
+
+          # dnf
+          mkdir -p "$SITE/rpm/x86_64"
+          cp in/rpm/*.rpm "$SITE/rpm/x86_64/"
+          createrepo_c "$SITE/rpm/x86_64"
+          gpg --batch --yes -u "$KEYID" --detach-sign --armor "$SITE/rpm/x86_64/repodata/repomd.xml"
+          printf '%s\n' "[advina]" "name=advina" "baseurl=$BASE/rpm/\$basearch" "enabled=1" \
+            "gpgcheck=0" "repo_gpgcheck=1" "gpgkey=$BASE/advina.asc" > "$SITE/rpm/advina.repo"
+
+          # pacman
+          mkdir -p "$SITE/arch/x86_64"
+          cp in/arch/* "$SITE/arch/x86_64/"
+
+          printf '%s\n' "<!doctype html><meta charset=utf-8><title>advina packages</title>" \
+            "<p>advina package repositories: see https://github.com/knsumed/advina#installation</p>" \
+            > "$SITE/index.html"
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@v4
+      - name: GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            in/deb/*.deb
+            in/rpm/*.rpm
+            in/arch/*.pkg.tar.zst

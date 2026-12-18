@@ -50,9 +50,9 @@ Recommends:     xdg-desktop-portal-gtk
 %global debug_package %{nil}
 
 %description
-advina is a Wayland desktop shell written in Rust: top bar, quick panel,
-app search, music popup and power menu, with its own window manager.
-Pick "advina" on the login screen after installing.
+advina is a desktop environment written in Rust: its own Wayland compositor
+(advina-wm) with a top bar, quick panel, app search, music popup and power
+menu. Pick "advina" on the login screen after installing.
 
 %prep
 %autosetup
@@ -63,6 +63,8 @@ make all
 %install
 make install DESTDIR=%{buildroot} PREFIX=%{_prefix}
 rm -rf %{buildroot}%{_datadir}/licenses %{buildroot}%{_docdir}
+# The font download is best-effort; keep the directory either way.
+mkdir -p %{buildroot}%{_datadir}/fonts/advina
 
 %files
 %license LICENSE
