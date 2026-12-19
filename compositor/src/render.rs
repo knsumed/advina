@@ -4,7 +4,7 @@
 use smithay::{
     backend::renderer::{
         element::{
-            memory::MemoryRenderBufferRenderElement, surface::WaylandSurfaceRenderElement, utils::RescaleRenderElement,
+            memory::MemoryRenderBufferRenderElement, solid::SolidColorRenderElement, surface::WaylandSurfaceRenderElement, utils::RescaleRenderElement,
             AsRenderElements, Kind,
         },
         ImportAll, ImportMem, Renderer, Texture,
@@ -23,6 +23,7 @@ smithay::backend::renderer::element::render_elements! {
     Surface=WaylandSurfaceRenderElement<R>,
     Memory=MemoryRenderBufferRenderElement<R>,
     Scaled=RescaleRenderElement<WaylandSurfaceRenderElement<R>>,
+    Solid=SolidColorRenderElement,
 }
 
 impl<R: Renderer> std::fmt::Debug for WmElement<R> {
@@ -31,6 +32,7 @@ impl<R: Renderer> std::fmt::Debug for WmElement<R> {
             Self::Surface(e) => f.debug_tuple("Surface").field(e).finish(),
             Self::Memory(e) => f.debug_tuple("Memory").field(e).finish(),
             Self::Scaled(e) => f.debug_tuple("Scaled").field(e).finish(),
+            Self::Solid(e) => f.debug_tuple("Solid").field(e).finish(),
             Self::_GenericCatcher(_) => f.write_str("_GenericCatcher"),
         }
     }
@@ -62,6 +64,35 @@ pub fn is_fullscreen(w: &Window) -> bool {
 
 /// All elements for `output`, front first. `front` (the cursor) goes on top.
 pub fn output_elements<R>(wm: &Wm, renderer: &mut R, output: &Output, front: Vec<WmElement<R>>) -> Vec<WmElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Texture + Clone + Send + 'static,
+{
+    let mut out = screen_elements(wm, renderer, output, front);
+    if wm.theme.night && !crate::screenshot::CAPTURING.with(|c| c.get()) {
+        if let Some(tint) = night_tint(output) {
+            out.insert(0, WmElement::Solid(tint));
+        }
+    }
+    out
+}
+
+thread_local! {
+    static NIGHT_ID: smithay::backend::renderer::element::Id = smithay::backend::renderer::element::Id::new();
+}
+
+/// Night light: a warm veil over the whole screen (orange at 18 %,
+/// premultiplied), which cuts blue light the way wlsunset would.
+fn night_tint(output: &Output) -> Option<SolidColorRenderElement> {
+    let mode = output.current_mode()?;
+    let size = output.current_transform().transform_size(mode.size);
+    let geo = smithay::utils::Rectangle::from_size(size);
+    let a = 0.18f32;
+    let color = [1.0 * a, 0.52 * a, 0.12 * a, a];
+    Some(SolidColorRenderElement::new(NIGHT_ID.with(|i| i.clone()), geo, 0usize, color, Kind::Unspecified))
+}
+
+fn screen_elements<R>(wm: &Wm, renderer: &mut R, output: &Output, front: Vec<WmElement<R>>) -> Vec<WmElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Texture + Clone + Send + 'static,

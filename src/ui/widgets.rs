@@ -265,6 +265,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 impl Widgets {
     fn new() -> (Self, Task<Msg>) {
         let cfg = Config::load();
+        OPACITY.store(cfg.widget_opacity, std::sync::atomic::Ordering::Relaxed);
         let mut s = Widgets {
             p: Palette::from_config(&cfg),
             cfg: cfg.clone(),
@@ -325,6 +326,7 @@ impl Widgets {
             std::process::exit(0);
         }
         self.p = Palette::from_config(&cfg);
+        OPACITY.store(cfg.widget_opacity, std::sync::atomic::Ordering::Relaxed);
         self.cfg = cfg;
         let scr = screen();
         let mut tasks = Vec::new();
@@ -669,6 +671,13 @@ fn short(s: &str, max: usize) -> String {
     format!("{}…", cut.trim_end())
 }
 
+/// Card opacity from the settings, in percent.
+static OPACITY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(94);
+
+fn card_alpha() -> f32 {
+    OPACITY.load(std::sync::atomic::Ordering::Relaxed).min(100) as f32 / 100.0
+}
+
 /// The rounded card every widget sits on.
 fn card<'a>(p: Palette, content: impl Into<Element<'a, Msg>>, pad: [f32; 4]) -> Element<'a, Msg> {
     container(content)
@@ -676,7 +685,7 @@ fn card<'a>(p: Palette, content: impl Into<Element<'a, Msg>>, pad: [f32; 4]) -> 
         .width(Length::Fill)
         .height(Length::Fill)
         .style(move |_| container::Style {
-            background: Some(Background::Color(p.panel_alpha(0.94))),
+            background: Some(Background::Color(p.panel_alpha(card_alpha()))),
             text_color: Some(p.text),
             border: Border { radius: 40.0.into(), ..Border::default() },
             ..container::Style::default()

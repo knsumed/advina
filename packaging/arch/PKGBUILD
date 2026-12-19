@@ -22,7 +22,6 @@ optdepends=(
   'bluez-utils: Bluetooth'
   'playerctl: music controls'
   'power-profiles-daemon: power modes'
-  'wlsunset: night light'
   'cliphist: clipboard history'
   'wl-clipboard: clipboard history'
   'foot: terminal'

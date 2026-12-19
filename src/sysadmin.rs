@@ -12,7 +12,7 @@ fn read(cmd: &str, args: &[&str]) -> Option<String> {
 /// Run `advina-admin ARGS…` in a terminal, so its password question and
 /// messages show. Arguments are passed as they are, never through a shell line.
 pub fn admin(args: &[&str]) {
-    let mut all = vec!["-c", "exec ${TERMINAL:-advina terminal} -e \"$@\"", "sh", "advina-admin"];
+    let mut all = vec!["-c", "exec ${ADVINA_TERMINAL:-advina terminal} -e \"$@\"", "sh", "advina-admin"];
     all.extend_from_slice(args);
     crate::sys::spawn("sh", &all);
 }

@@ -43,7 +43,6 @@ Recommends:     NetworkManager
 Recommends:     bluez
 Recommends:     playerctl
 Recommends:     power-profiles-daemon
-Recommends:     wlsunset
 Recommends:     cliphist
 Recommends:     wl-clipboard
 Recommends:     foot

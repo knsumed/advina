@@ -263,8 +263,10 @@ couleurs 24 bits, souris, liens (Ctrl+clic).
 | Ctrl+= / Ctrl+- / Ctrl+0 | Agrandir / réduire / taille normale du texte |
 
 `advina terminal -e commande…` lance une commande, `--dir dossier` démarre
-ailleurs. C'est le terminal par défaut du bureau ; pour en garder un autre,
-mettez `TERMINAL=foot` (par exemple) dans `~/.config/advina/environment`.
+ailleurs. C'est le terminal du bureau (Super+Entrée, Ctrl+Alt+T, menu,
+Fichiers). Pour en préférer un autre, mettez `ADVINA_TERMINAL=foot` (par
+exemple) dans `~/.config/advina/environment`. Après `advina-update`, fermez
+la session et rouvrez-la pour que le compositeur prenne la nouvelle version.
 
 ## Widgets
 

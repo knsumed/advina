@@ -89,6 +89,7 @@ struct Settings {
     sinks: Vec<(u32, String, bool)>,
     /// Slider values while dragging (written when released).
     opacity: u8,
+    wopacity: u8,
     speed: f64,
     about: Vec<(&'static str, String)>,
     screens: super::screens::Screens,
@@ -176,6 +177,7 @@ enum Msg {
     Section(Section),
     Set(&'static str, Val),
     Opacity(u8),
+    WOpacity(u8),
     Speed(f64),
     SpeedDone,
     Picker,
@@ -294,6 +296,7 @@ impl Settings {
             section: Section::Appearance,
             p: Palette::from_config(&cfg),
             opacity: cfg.panel_opacity.min(100),
+            wopacity: cfg.widget_opacity.min(100),
             speed: cfg.pointer_speed,
             cfg,
             thumbs,
@@ -484,6 +487,11 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
                 s.set(key, Val::Str(if key == "accent" { s.cfg.accent.clone() } else { s.cfg.background.clone() }));
             }
         }
+        Msg::WOpacity(v) => {
+            // The widgets follow while dragging.
+            s.wopacity = v;
+            s.set("widget_opacity", Val::Int(v as i64));
+        }
         Msg::Opacity(v) => {
             // The bar follows while dragging.
             s.opacity = v;
@@ -525,7 +533,7 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
             sys::set_default_sink(id);
             s.sinks.iter_mut().for_each(|k| k.2 = k.0 == id);
         }
-        Msg::Password => sys::spawn_shell("${TERMINAL:-advina terminal} -e passwd"),
+        Msg::Password => sys::spawn_shell("${ADVINA_TERMINAL:-advina terminal} -e passwd"),
         Msg::Volume(v) => {
             sys::set_volume(v);
             s.volume = Some((v, false));
@@ -1276,6 +1284,12 @@ fn desktop(s: &Settings) -> Element<'_, Msg> {
         group(p, "Place the widgets", placing),
         group(p, "Widgets", vec![
             line(p, "Widgets", Some("System usage, music, weather and lyrics on the desktop".into()), switch(p, s.cfg.widgets, Msg::Widgets)),
+            line(
+                p,
+                "Transparency",
+                Some(format!("{}% opaque · the widgets change as you drag", s.wopacity)),
+                bar_slider(p, 0..=100u8, s.wopacity, Msg::WOpacity).into(),
+            ),
             line(
                 p,
                 "Weather town",

@@ -89,7 +89,7 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
     }
     if mods.ctrl && mods.alt && !mods.logo {
         match raw {
-            keysyms::KEY_t | keysyms::KEY_T => return Some(sh("${TERMINAL:-advina terminal}")),
+            keysyms::KEY_t | keysyms::KEY_T => return Some(sh("${ADVINA_TERMINAL:-advina terminal}")),
             keysyms::KEY_Delete | keysyms::KEY_KP_Delete => return Some(Action::Spawn(vec!["advina".into(), "power".into()])),
             _ => {}
         }
@@ -137,7 +137,7 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
         keysyms::KEY_q | keysyms::KEY_Q => Action::Close,
         keysyms::KEY_h | keysyms::KEY_H => sh("advina settings"),
         keysyms::KEY_w | keysyms::KEY_W => sh("advina wallpapers"),
-        keysyms::KEY_Return => sh("${TERMINAL:-advina terminal}"),
+        keysyms::KEY_Return => sh("${ADVINA_TERMINAL:-advina terminal}"),
         keysyms::KEY_e | keysyms::KEY_E if mods.shift => Action::Quit,
         keysyms::KEY_f | keysyms::KEY_F if mods.shift => Action::ToggleFullscreen,
         keysyms::KEY_f | keysyms::KEY_F => Action::ToggleMaximize,
@@ -164,10 +164,25 @@ fn digit(raw: u32) -> Option<usize> {
     }
 }
 
+/// PATH with the folder advina-compositor runs from in front, so `advina
+/// terminal` and the other parts are found even when the login manager left
+/// ~/.local/bin out of the session's PATH.
+pub fn path_with_advina() -> std::ffi::OsString {
+    let path = std::env::var_os("PATH").unwrap_or_else(|| "/usr/local/bin:/usr/bin:/bin".into());
+    let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())) else { return path };
+    let mut dirs: Vec<std::path::PathBuf> = std::env::split_paths(&path).collect();
+    if dirs.contains(&dir) {
+        return path;
+    }
+    dirs.insert(0, dir);
+    std::env::join_paths(dirs).unwrap_or(path)
+}
+
 pub fn spawn(argv: &[String], wayland_display: &std::ffi::OsStr) {
     let Some((cmd, args)) = argv.split_first() else { return };
     let child = std::process::Command::new(cmd)
         .args(args)
+        .env("PATH", path_with_advina())
         .env("WAYLAND_DISPLAY", wayland_display)
         .env("XDG_CURRENT_DESKTOP", "advina")
         .env("XDG_SESSION_TYPE", "wayland")

@@ -48,6 +48,10 @@ pub struct Config {
     pub sleep_after: u32,
     /// Notifications are kept in the list but not shown as popups.
     pub do_not_disturb: bool,
+    /// Widget cards, in percent (0 = see-through, 100 = solid).
+    pub widget_opacity: u8,
+    /// Warmer colours on every screen (drawn by the compositor).
+    pub night_light: bool,
     /// System usage, music, weather and lyrics on the desktop.
     pub widgets: bool,
     /// Town for the weather widget; empty: found from the internet connection.
@@ -97,6 +101,8 @@ impl Default for Config {
             super_action: "search".into(),
             sleep_after: 0,
             do_not_disturb: false,
+            widget_opacity: 94,
+            night_light: false,
             widgets: true,
             weather_place: String::new(),
             notifications: true,

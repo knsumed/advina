@@ -5,23 +5,77 @@
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
+/// Run a command and return its output, giving up after two seconds: a
+/// service that does not answer (bluetoothctl without bluetoothd waits
+/// forever) must never freeze a popup.
 fn run(cmd: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(cmd).args(args).stderr(Stdio::null()).output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    run_for(cmd, args, Duration::from_secs(2))
 }
 
-/// Start a program and forget about it.
+fn run_for(cmd: &str, args: &[&str], limit: Duration) -> Option<String> {
+    use std::io::Read;
+    let mut child = Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    // Read in a thread so a chatty command cannot fill the pipe and stall.
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        buf
+    });
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) if start.elapsed() < limit => std::thread::sleep(Duration::from_millis(5)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                log_line(&format!("{cmd} {} did not answer in {}s", args.join(" "), limit.as_secs()));
+                return None;
+            }
+        }
+    };
+    let out = reader.join().ok()?;
+    if !status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out).trim().to_string())
+}
+
+/// Start a program and forget about it. If it is missing or fails, say so
+/// in popups.log (advina-report gathers it), with what it printed.
 pub fn spawn(cmd: &str, args: &[&str]) {
-    let _ = Command::new(cmd)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+    let child = Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn();
+    let line = format!("{cmd} {}", args.join(" "));
+    match child {
+        Err(e) => log_line(&format!("could not start {line}: {e}")),
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                use std::io::Read;
+                let mut err = String::new();
+                if let Some(mut e) = child.stderr.take() {
+                    // Keep the start, drain the rest (a chatty app must not grow us).
+                    let _ = (&mut e).take(2048).read_to_string(&mut err);
+                    let _ = std::io::copy(&mut e, &mut std::io::sink());
+                }
+                match child.wait() {
+                    Ok(st) if st.success() => {}
+                    Ok(st) => log_line(&format!("{line} failed ({st}): {}", err.trim())),
+                    Err(e) => log_line(&format!("{line}: {e}")),
+                }
+            });
+        }
+    }
+}
+
+/// One timestamped line in popups.log.
+pub fn log_line(msg: &str) {
+    if let Some(mut f) = popup_log().and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()) {
+        use std::io::Write;
+        let _ = writeln!(f, "[{}] {msg}", chrono::Local::now().format("%H:%M:%S"));
+    }
 }
 
 /// Start a shell command line (used for desktop-file Exec lines).
@@ -161,16 +215,17 @@ pub fn set_bluetooth(on: bool) {
     spawn("bluetoothctl", &["power", if on { "on" } else { "off" }]);
 }
 
-// ---------- night mode (wlsunset)
+// ---------- night mode (drawn by advina-compositor)
 
 pub fn night_on() -> bool {
-    run("pgrep", &["-x", "wlsunset"]).is_some()
+    crate::theme::Config::load().night_light
 }
 
 pub fn set_night(on: bool) {
-    if on {
-        spawn("wlsunset", &["-t", "4000", "-T", "4001"]);
-    } else {
+    // The compositor tints every screen itself (wlsunset needs a protocol
+    // advina does not have). An old wlsunset left running is stopped.
+    crate::theme::Config::set("night_light", on);
+    if !on && run("pgrep", &["-x", "wlsunset"]).is_some() {
         spawn("pkill", &["-x", "wlsunset"]);
     }
 }
@@ -240,7 +295,7 @@ pub fn wm(cmd: &str) -> Option<String> {
     use std::io::{Read, Write};
     let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     let mut s = std::os::unix::net::UnixStream::connect(dir.join("advina-compositor.sock")).ok()?;
-    s.set_read_timeout(Some(std::time::Duration::from_millis(300))).ok()?;
+    s.set_read_timeout(Some(Duration::from_millis(300))).ok()?;
     s.write_all(format!("{cmd}\n").as_bytes()).ok()?;
     let mut out = String::new();
     s.read_to_string(&mut out).ok()?;

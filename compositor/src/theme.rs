@@ -18,6 +18,7 @@ struct Config {
     super_action: String,
     sleep_after: u32,
     lock_after: u32,
+    night_light: bool,
 }
 
 impl Default for Config {
@@ -36,6 +37,7 @@ impl Default for Config {
             super_action: "search".into(),
             sleep_after: 0,
             lock_after: 5,
+            night_light: false,
         }
     }
 }
@@ -61,6 +63,8 @@ pub struct Theme {
     pub generation: u64,
     /// Fades when windows open and wallpapers change.
     pub animations: bool,
+    /// Warm tint over every screen.
+    pub night: bool,
     /// xkb layout, e.g. "fr" or "us" (empty: the system default).
     pub keyboard_layout: String,
     pub natural_scroll: bool,
@@ -166,6 +170,7 @@ impl Theme {
             super_action: cfg.super_action,
             sleep_after: cfg.sleep_after,
             lock_after: cfg.lock_after,
+            night: cfg.night_light,
         }
     }
 

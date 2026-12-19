@@ -182,7 +182,7 @@ fn open_path(path: &Path) {
 
 fn terminal_in(dir: &Path) {
     let _ = std::process::Command::new("sh")
-        .args(["-c", "${TERMINAL:-advina terminal} &"])
+        .args(["-c", "${ADVINA_TERMINAL:-advina terminal} &"])
         .current_dir(dir)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

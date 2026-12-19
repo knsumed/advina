@@ -23,6 +23,7 @@ struct Panel {
     clips: Vec<(String, String)>,
     confirm_lock: bool,
     notes: Vec<crate::notify::Note>,
+    hold: std::collections::HashMap<&'static str, std::time::Instant>,
 }
 
 #[to_layer_message]
@@ -61,19 +62,41 @@ impl Panel {
             clips: vec![],
             confirm_lock: false,
             notes: vec![],
+            hold: std::collections::HashMap::new(),
         };
         s.refresh();
         s
     }
 
+    /// Keep what the user just chose on screen for a few seconds: radios,
+    /// Bluetooth and audio take a moment to switch, and reading them back
+    /// too early would flip the tile back as if the click had failed.
+    fn hold(&mut self, what: &'static str) {
+        self.hold.insert(what, std::time::Instant::now());
+    }
+
+    fn fresh(&self, what: &str) -> bool {
+        self.hold.get(what).is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(6))
+    }
+
     fn refresh(&mut self) {
-        self.wifi = sys::wifi_on();
+        if self.fresh("wifi") {
+            self.wifi = sys::wifi_on();
+        }
         self.ssid = sys::wifi_ssid();
-        self.bt = sys::bluetooth_on();
+        if self.fresh("bt") {
+            self.bt = sys::bluetooth_on();
+        }
         self.night = sys::night_on();
-        self.volume = sys::volume();
-        self.brightness = sys::brightness();
-        self.profile = sys::power_profile();
+        if self.fresh("volume") {
+            self.volume = sys::volume();
+        }
+        if self.fresh("brightness") {
+            self.brightness = sys::brightness();
+        }
+        if self.fresh("profile") {
+            self.profile = sys::power_profile();
+        }
         self.clips = sys::clipboard(4);
         self.notes = crate::notify::history();
     }
@@ -86,11 +109,13 @@ fn update(s: &mut Panel, m: Msg) -> Task<Msg> {
             let on = !s.wifi.unwrap_or(false);
             sys::set_wifi(on);
             s.wifi = Some(on);
+            s.hold("wifi");
         }
         Msg::Bt => {
             let on = !s.bt.unwrap_or(false);
             sys::set_bluetooth(on);
             s.bt = Some(on);
+            s.hold("bt");
         }
         Msg::Night => {
             s.night = !s.night;
@@ -101,18 +126,22 @@ fn update(s: &mut Panel, m: Msg) -> Task<Msg> {
             if let Some(v) = &mut s.volume {
                 v.1 = !v.1;
             }
+            s.hold("volume");
         }
         Msg::Volume(v) => {
             sys::set_volume(v);
             s.volume = Some((v, false));
+            s.hold("volume");
         }
         Msg::Brightness(v) => {
             sys::set_brightness(v);
             s.brightness = Some(v);
+            s.hold("brightness");
         }
         Msg::Profile(name) => {
             sys::set_power_profile(name);
             s.profile = Some(name.to_string());
+            s.hold("profile");
         }
         Msg::Clip(i) => {
             if let Some((line, _)) = s.clips.get(i) {
