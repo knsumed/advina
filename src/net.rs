@@ -328,10 +328,14 @@ pub fn connect_device(mac: &str) -> Result<(), String> {
         if last.contains("profile-unavailable") || last.contains("No default controller") || last.contains("NotReady") {
             break;
         }
-        // Out of sight for BlueZ (sleeping or low-energy devices): look for
-        // it a moment, then try again.
+        // BlueZ lost sight of it (sleeping or low-energy devices): look
+        // for it until it shows up; otherwise just try again.
         if attempt < 2 {
-            let _ = run_all("bluetoothctl", &["--timeout", "5", "scan", "on"], Duration::from_secs(9));
+            if last.contains("not available") || last.contains("DoesNotExist") {
+                ready(mac);
+            } else {
+                std::thread::sleep(Duration::from_millis(800));
+            }
         }
     }
     crate::sys::log_line(&format!("bluetooth connect {mac}: {}", last.trim()));
@@ -515,8 +519,7 @@ pub fn set_power(on: bool) {
 }
 
 /// At login: put Bluetooth back the way the user left it (on unless they
-/// turned it off), waiting for the service and the radio after a boot, then
-/// connect again to the devices last used.
+/// turned it off), waiting for the service and the radio after a boot.
 pub fn restore() {
     let st = load_state();
     if st.off {
@@ -541,19 +544,7 @@ pub fn restore() {
         crate::sys::log_line("bluetooth: no radio came up at login");
         return;
     }
-    let paired = list(Some("Paired"));
-    for mac in st.devices.iter().filter(|m| paired.iter().any(|p| &p.0 == *m)) {
-        if connected(mac) {
-            continue;
-        }
-        for _ in 0..2 {
-            let (ok, text) = run_all("bluetoothctl", &["connect", mac], Duration::from_secs(16));
-            if ok || text.contains("Connection successful") || connected(mac) {
-                break;
-            }
-            std::thread::sleep(Duration::from_secs(3));
-        }
-    }
+    // The devices themselves are connected by watch(), right after.
 }
 
 /// Disconnected by hand: no reconnecting until the next login (it stays
@@ -586,30 +577,60 @@ fn pause(mac: &str, on: bool) {
     let _ = std::fs::write(paused_file(), v.join("\n"));
 }
 
-/// How long to wait before trying a device again after `fails` misses:
-/// soon at first (it was just switched on?), then every half minute.
-pub fn retry_after(fails: u32) -> Duration {
-    Duration::from_secs(match fails {
-        0 => 0,
-        1 => 8,
-        2 => 15,
-        _ => 30,
+/// How long to wait before calling a remembered device again, `since` it
+/// went away: often at first (headphones switched off and on again), then
+/// less and less, so a device left off all day costs next to nothing.
+/// (A call to a device that is off takes about 5 s to give up.)
+pub fn retry_gap(since: Duration) -> Duration {
+    Duration::from_secs(match since.as_secs() {
+        0..=119 => 2,
+        120..=599 => 8,
+        _ => 20,
     })
+}
+
+/// A remembered device just connected (by itself, or because we called
+/// it): headphones get their sound output, and it becomes the one in use.
+fn on_connected(mac: String) {
+    std::thread::spawn(move || {
+        let info = out("bluetoothctl", &["info", &mac]).unwrap_or_default();
+        if !is_audio(&info) {
+            return;
+        }
+        match wait_audio(&mac, 12) {
+            Some(id) => {
+                let _ = run_all("wpctl", &["set-default", &id.to_string()], Duration::from_secs(3));
+            }
+            None => crate::sys::log_line(&format!("bluetooth: {mac} connected but no sound output yet")),
+        }
+    });
 }
 
 /// For the whole session: any device that gets connected is remembered,
 /// and remembered ones are connected again as soon as they are switched on
-/// (headphones turned on after login, after a reboot, back in range...).
+/// (headphones turned off and on, after a reboot, back in range...).
+/// Looks every 2 seconds; a device that went away is called again every
+/// couple of seconds at first.
 pub fn watch() {
     if crate::sys::already_running("bt-watch") {
         return;
     }
     crate::sys::log_line("bluetooth: watching for remembered devices");
     let display = std::env::var_os("XDG_RUNTIME_DIR").zip(std::env::var_os("WAYLAND_DISPLAY")).map(|(d, w)| std::path::PathBuf::from(d).join(w));
-    let mut tries: std::collections::HashMap<String, (u32, Instant)> = std::collections::HashMap::new();
+    let start = Instant::now();
+    // When each device went away (or when watching began), and when to call it next.
+    let mut lost: std::collections::HashMap<String, Instant> = std::collections::HashMap::new();
+    let mut next: std::collections::HashMap<String, Instant> = std::collections::HashMap::new();
+    let mut misses: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    let mut was: Vec<String> = list(Some("Connected")).into_iter().map(|d| d.0).collect();
     let mut trusted: Vec<String> = Vec::new();
+    let mut paired: Vec<String> = Vec::new();
+    let mut tick: u64 = 0;
     loop {
-        std::thread::sleep(Duration::from_secs(6));
+        if tick > 0 {
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        tick += 1;
         // The session is over.
         if display.as_ref().is_some_and(|d| !d.exists()) {
             break;
@@ -620,19 +641,37 @@ pub fn watch() {
         }
         let Some(show) = out("bluetoothctl", &["show"]) else { continue };
         if !show.lines().any(|l| l.trim() == "Powered: yes") {
+            // The radio went off without the user asking (after sleep, say).
+            if tick % 10 == 0 && show.contains("Controller") {
+                let _ = run_all("rfkill", &["unblock", "bluetooth"], Duration::from_secs(3));
+                let _ = run_all("bluetoothctl", &["power", "on"], Duration::from_secs(5));
+            }
             continue;
         }
-        let now_connected = list(Some("Connected"));
-        for (mac, _) in &now_connected {
-            tries.remove(mac);
+        let now: Vec<String> = list(Some("Connected")).into_iter().map(|d| d.0).collect();
+        for mac in now.iter().filter(|m| !was.contains(m)) {
+            lost.remove(mac);
+            next.remove(mac);
+            misses.remove(mac);
             if !st.devices.contains(mac) {
                 remember(mac, true);
             }
+            crate::sys::log_line(&format!("bluetooth: {mac} connected"));
+            on_connected(mac.clone());
         }
-        let paired = list(Some("Paired"));
+        for mac in was.iter().filter(|m| !now.contains(m)) {
+            crate::sys::log_line(&format!("bluetooth: {mac} went away"));
+            lost.insert(mac.clone(), Instant::now());
+            // BlueZ and the device try by themselves first.
+            next.insert(mac.clone(), Instant::now() + Duration::from_secs(3));
+        }
+        was = now;
+        if paired.is_empty() || tick % 15 == 1 {
+            paired = list(Some("Paired")).into_iter().map(|d| d.0).collect();
+        }
         let held = paused();
         for mac in &st.devices {
-            if !paired.iter().any(|p| &p.0 == mac) || now_connected.iter().any(|c| &c.0 == mac) || held.contains(mac) {
+            if !paired.contains(mac) || was.contains(mac) || held.contains(mac) {
                 continue;
             }
             // Trusted devices may connect to us by themselves.
@@ -640,22 +679,23 @@ pub fn watch() {
                 let _ = run_all("bluetoothctl", &["trust", mac], Duration::from_secs(5));
                 trusted.push(mac.clone());
             }
-            let (fails, last) = tries.get(mac).copied().unwrap_or((0, Instant::now()));
-            if fails > 0 && last.elapsed() < retry_after(fails) {
+            if next.get(mac).is_some_and(|t| Instant::now() < *t) {
                 continue;
             }
-            // Headphones take a while to set up their sound once found.
-            let (ok, text) = run_all("bluetoothctl", &["connect", mac], Duration::from_secs(25));
+            let (ok, text) = run_all("bluetoothctl", &["connect", mac], Duration::from_secs(20));
             if ok || text.contains("Connection successful") || connected(mac) {
-                tries.remove(mac);
-                crate::sys::log_line(&format!("bluetooth: {mac} connected again"));
-            } else {
-                if fails < 3 {
-                    let why = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no answer").trim().to_string();
-                    crate::sys::log_line(&format!("bluetooth: {mac} not reachable yet ({why})"));
-                }
-                tries.insert(mac.clone(), (fails + 1, Instant::now()));
+                // The next look sees it connected and sets up its sound.
+                next.remove(mac);
+                continue;
             }
+            let n = misses.entry(mac.clone()).or_insert(0);
+            *n += 1;
+            if *n <= 2 {
+                let why = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no answer").trim().to_string();
+                crate::sys::log_line(&format!("bluetooth: {mac} not reachable yet ({why})"));
+            }
+            let since = lost.get(mac).copied().unwrap_or(start).elapsed();
+            next.insert(mac.clone(), Instant::now() + retry_gap(since));
         }
     }
     crate::sys::release_instance("bt-watch");
@@ -667,8 +707,10 @@ mod tests {
 
     #[test]
     fn retries_slow_down() {
-        assert!(retry_after(1) < retry_after(2));
-        assert_eq!(retry_after(5), retry_after(9));
+        let g = |s| retry_gap(Duration::from_secs(s));
+        assert!(g(0) <= Duration::from_secs(3));
+        assert!(g(30) < g(300) && g(300) < g(3600));
+        assert_eq!(g(3600), g(86400));
     }
 
     #[test]

@@ -32,6 +32,11 @@ optdepends=(
   'xdg-desktop-portal-gtk: file pickers'
   'xdg-desktop-portal-wlr: screen sharing (Discord, OBS, browsers)'
   'wf-recorder: screen recording (Alt+Super+C)'
+  'libpulse: sound in screen recordings (pactl)'
+  'pipewire-audio: Bluetooth headphones'
+  'polkit-gnome: password prompts'
+  'xdg-user-dirs: Documents, Pictures... folders'
+  'fastfetch: system info in the terminal'
 )
 options=('!debug')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")

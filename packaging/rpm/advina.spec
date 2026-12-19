@@ -53,6 +53,10 @@ Recommends:     adwaita-cursor-theme
 Recommends:     xdg-desktop-portal-gtk
 Recommends:     xdg-desktop-portal-wlr
 Recommends:     wf-recorder
+Recommends:     pulseaudio-utils
+Recommends:     xdg-user-dirs
+Recommends:     mate-polkit
+Recommends:     fastfetch
 
 %global debug_package %{nil}
 
