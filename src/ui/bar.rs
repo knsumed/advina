@@ -68,6 +68,7 @@ fn update(b: &mut Bar, m: Msg) -> Task<Msg> {
                 // Colours, transparency, size and position follow the settings file.
                 let old = std::mem::replace(&mut b.cfg, Config::load());
                 b.p = Palette::from_config(&b.cfg);
+                crate::fetch::write();
                 b.refresh();
                 if old.bar_thickness() != b.cfg.bar_thickness() || old.bar_position != b.cfg.bar_position {
                     return Task::batch([

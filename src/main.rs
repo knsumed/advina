@@ -15,9 +15,11 @@
 //!   advina widgets  desktop widgets (started by the compositor)
 //!   advina welcome  first-start setup (--first-run: only until finished once)
 //!   advina settings-file open config.toml in an editor
+//!   advina fetch    fastfetch in the theme colours
 
 mod apps;
 mod displays;
+mod fetch;
 mod files;
 mod widgetdata;
 mod flatpak;
@@ -65,11 +67,16 @@ fn main() {
     }
     let result = match cmd.as_str() {
         "bar" => ui::bar::run(),
+        "fetch" => {
+            fetch::run(&std::env::args().skip(2).collect::<Vec<_>>());
+            return;
+        }
         "record" => {
             record::toggle();
             return;
         }
         "autostart" => {
+            fetch::write();
             misc::run_startup_apps();
             net::restore();
             net::watch();
