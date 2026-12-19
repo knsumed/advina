@@ -18,11 +18,107 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Kind {
+pub enum Kind {
     Usage,
     Music,
     Weather,
     Lyrics,
+}
+
+pub const KINDS: [Kind; 4] = [Kind::Usage, Kind::Music, Kind::Weather, Kind::Lyrics];
+
+impl Kind {
+    /// Its config key.
+    pub fn key(self) -> &'static str {
+        match self {
+            Kind::Usage => "widget_usage",
+            Kind::Music => "widget_music",
+            Kind::Weather => "widget_weather",
+            Kind::Lyrics => "widget_lyrics",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Usage => "System usage",
+            Kind::Music => "Music",
+            Kind::Weather => "Weather",
+            Kind::Lyrics => "Lyrics",
+        }
+    }
+
+    fn value(self, cfg: &Config) -> &str {
+        match self {
+            Kind::Usage => &cfg.widget_usage,
+            Kind::Music => &cfg.widget_music,
+            Kind::Weather => &cfg.widget_weather,
+            Kind::Lyrics => &cfg.widget_lyrics,
+        }
+    }
+
+    pub fn shown(self, cfg: &Config) -> bool {
+        self.value(cfg).trim() != "off"
+    }
+
+    /// Where it was put by hand: (x, y), each 0-1 across the free room.
+    pub fn spot(self, cfg: &Config) -> Option<(f32, f32)> {
+        let (x, y) = self.value(cfg).split_once(',')?;
+        let (x, y) = (x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?);
+        (x.is_finite() && y.is_finite()).then(|| (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)))
+    }
+
+    pub fn size(self) -> (u32, u32) {
+        size(self)
+    }
+}
+
+/// The logical size of the main screen, if the compositor says.
+pub fn screen() -> Option<(i32, i32)> {
+    let outs = crate::displays::outputs();
+    let o = outs.iter().find(|o| o.enabled && o.primary).or_else(|| outs.iter().find(|o| o.enabled))?;
+    let (w, h) = crate::displays::DisplayConfig::of(o).logical_size();
+    (w > 0 && h > 0).then_some((w, h))
+}
+
+/// Where a widget's top-left corner may go on a `w`×`h` screen, clear of
+/// the bar: (left, top, room across, room down).
+pub fn room(cfg: &Config, kind: Kind, (w, h): (i32, i32)) -> (i32, i32, i32, i32) {
+    let (kw, kh) = size(kind);
+    let bar = cfg.bar_thickness() as i32 + 8;
+    // Never quite against the edge.
+    const INSET: i32 = 12;
+    let (mut x0, mut y0, mut x1, mut y1) = (INSET, INSET, w - INSET, h - INSET);
+    match cfg.bar_position.as_str() {
+        "bottom" => y1 -= bar,
+        "left" => x0 += bar,
+        "right" => x1 -= bar,
+        _ => y0 += bar,
+    }
+    (x0, y0, (x1 - x0 - kw as i32).max(0), (y1 - y0 - kh as i32).max(0))
+}
+
+/// Top-left corner of a widget on a `w`×`h` screen.
+pub fn corner(cfg: &Config, kind: Kind, (w, h): (i32, i32)) -> (i32, i32) {
+    let (kw, kh) = size(kind);
+    let (room_x, room_y) = ((w - kw as i32).max(0), (h - kh as i32).max(0));
+    if let Some((fx, fy)) = kind.spot(cfg) {
+        let (x0, y0, rx, ry) = room(cfg, kind, (w, h));
+        return (x0 + (fx * rx as f32).round() as i32, y0 + (fy * ry as f32).round() as i32);
+    }
+    let (anchor, (t, r, b, l)) = usual_place(cfg, kind);
+    let x = if anchor.contains(Anchor::Right) { w - r - kw as i32 } else { l };
+    let y = if anchor.contains(Anchor::Bottom) { h - b - kh as i32 } else { t };
+    (x.clamp(0, room_x), y.clamp(0, room_y))
+}
+
+/// What decides where the widgets go: the daemon starts again when it changes.
+fn layout_key(cfg: &Config) -> String {
+    let mut k = format!("{}/{}", cfg.bar_position, cfg.bar_size);
+    for kind in KINDS {
+        k.push('/');
+        k.push_str(kind.value(cfg));
+    }
+    k
 }
 
 const USAGE: (u32, u32) = (3 * 104 + 2 * 12, 104);
@@ -75,6 +171,25 @@ struct Widgets {
     lyrics: Option<((String, String), Vec<(f32, String)>)>,
     lyrics_busy: bool,
     ticks: u64,
+    /// Where the pointer last was inside each widget (for grabbing).
+    inside: HashMap<Kind, Point>,
+    /// A widget being dragged across the desktop.
+    drag: Option<Drag>,
+}
+
+/// While dragging, the widget's surface covers the whole screen (so it keeps
+/// the pointer) and draws the card under it.
+#[derive(Debug, Clone, Copy)]
+struct Drag {
+    kind: Kind,
+    id: Id,
+    /// The pointer inside the card.
+    grab: iced::Vector,
+    /// The card's top-left corner on the screen.
+    at: (f32, f32),
+    /// The surface has become full-screen: positions are screen positions.
+    full: bool,
+    moved: bool,
 }
 
 #[to_layer_message(multi)]
@@ -85,10 +200,29 @@ enum Msg {
     Player(&'static [&'static str]),
     Weather(Option<Weather>),
     Lyrics((String, String), Option<Vec<(f32, String)>>),
+    /// The pointer moved inside a widget.
+    Inside(Kind, Point),
+    /// Pressed on a widget's free space: start dragging it.
+    Grab(Id),
+    /// While dragging: the surface was resized, the pointer moved, the button let go.
+    DragResized(Id),
+    DragMove(Id, Point),
+    Drop,
+}
+
+/// Where a widget goes: where it was put by hand, or its usual place.
+fn place(cfg: &Config, kind: Kind, screen: Option<(i32, i32)>) -> (Anchor, (i32, i32, i32, i32)) {
+    match (kind.spot(cfg), screen) {
+        (Some(_), Some(scr)) => {
+            let (x, y) = corner(cfg, kind, scr);
+            (Anchor::Top | Anchor::Left, (y, 0, 0, x))
+        }
+        _ => usual_place(cfg, kind),
+    }
 }
 
 /// Where each widget goes, clear of the bar: (anchor, margin top/right/bottom/left).
-fn place(cfg: &Config, kind: Kind) -> (Anchor, (i32, i32, i32, i32)) {
+fn usual_place(cfg: &Config, kind: Kind) -> (Anchor, (i32, i32, i32, i32)) {
     let bar = cfg.bar_thickness() as i32 + 8;
     let off = |side: &str| if cfg.bar_position == side { bar } else { 0 };
     let (t, r, b, l) = (off("top") + 20, off("right") + EDGE, off("bottom") + EDGE, off("left") + EDGE);
@@ -136,11 +270,14 @@ impl Widgets {
             lyrics: None,
             lyrics_busy: false,
             ticks: 0,
+            inside: HashMap::new(),
+            drag: None,
         };
         s.read_third();
         let mut tasks = Vec::new();
-        for kind in [Kind::Usage, Kind::Music, Kind::Weather, Kind::Lyrics] {
-            let (anchor, margin) = place(&cfg, kind);
+        let scr = screen();
+        for kind in KINDS.into_iter().filter(|k| k.shown(&cfg)) {
+            let (anchor, margin) = place(&cfg, kind, scr);
             let (id, task) = Msg::layershell_open(NewLayerShellSettings {
                 size: Some(size(kind)),
                 layer: Layer::Bottom,
@@ -224,13 +361,13 @@ impl Widgets {
                 }
                 self.track = sys::track();
                 self.track_at = Instant::now();
-                if self.ticks % 3 == 0 {
+                {
                     let cfg = Config::load();
-                    if !cfg.widgets {
+                    if !cfg.widgets || KINDS.iter().all(|k| !k.shown(&cfg)) {
                         std::process::exit(0);
                     }
-                    // A moved or resized bar: start again in the right places.
-                    if cfg.bar_position != self.cfg.bar_position || cfg.bar_size != self.cfg.bar_size {
+                    // A moved bar or widget: start again in the right places.
+                    if layout_key(&cfg) != layout_key(&self.cfg) {
                         sys::release_instance("widgets");
                         sys::spawn(&sys::self_exe(), &["widgets"]);
                         std::process::exit(0);
@@ -239,6 +376,64 @@ impl Widgets {
                     self.cfg = cfg;
                 }
                 return Task::batch([self.refresh_weather(), self.refresh_lyrics()]);
+            }
+            Msg::Inside(kind, pt) => {
+                if self.drag.is_none() {
+                    self.inside.insert(kind, pt);
+                }
+            }
+            Msg::Grab(id) => {
+                let Some(&kind) = self.ids.get(&id) else { return Task::none() };
+                let Some(scr) = screen() else { return Task::none() };
+                if self.drag.is_some() {
+                    return Task::none();
+                }
+                let (x, y) = corner(&self.cfg, kind, scr);
+                let grab = self.inside.get(&kind).map(|p| iced::Vector::new(p.x, p.y)).unwrap_or(iced::Vector::new(20.0, 20.0));
+                self.drag = Some(Drag { kind, id, grab, at: (x as f32, y as f32), full: false, moved: false });
+                // Cover the whole screen, above the windows, while dragging.
+                return Task::batch([
+                    Task::done(Msg::LayerChange { id, layer: Layer::Top }),
+                    Task::done(Msg::ExclusiveZoneChange { id, zone_size: -1 }),
+                    Task::done(Msg::MarginChange { id, margin: (0, 0, 0, 0) }),
+                    Task::done(Msg::AnchorSizeChange { id, anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right, size: (0, 0) }),
+                ]);
+            }
+            Msg::DragResized(id) => {
+                if let Some(d) = self.drag.as_mut().filter(|d| d.id == id) {
+                    d.full = true;
+                }
+            }
+            Msg::DragMove(id, pt) => {
+                let scr = screen();
+                if let (Some(d), Some(scr)) = (self.drag.as_mut().filter(|d| d.id == id && d.full), scr) {
+                    let (x0, y0, rx, ry) = room(&self.cfg, d.kind, scr);
+                    let x = (pt.x - d.grab.x).clamp(x0 as f32, (x0 + rx) as f32);
+                    let y = (pt.y - d.grab.y).clamp(y0 as f32, (y0 + ry) as f32);
+                    d.moved |= (x - d.at.0).abs() + (y - d.at.1).abs() > 0.5;
+                    d.at = (x, y);
+                }
+            }
+            Msg::Drop => {
+                let Some(d) = self.drag.take() else { return Task::none() };
+                if d.moved {
+                    if let Some(scr) = screen() {
+                        let (x0, y0, rx, ry) = room(&self.cfg, d.kind, scr);
+                        let fx = ((d.at.0 - x0 as f32) / rx.max(1) as f32).clamp(0.0, 1.0);
+                        let fy = ((d.at.1 - y0 as f32) / ry.max(1) as f32).clamp(0.0, 1.0);
+                        Config::set(d.kind.key(), format!("{fx:.3},{fy:.3}"));
+                        // Already in place: no need to start again.
+                        self.cfg = Config::load();
+                    }
+                }
+                let (anchor, margin) = place(&self.cfg, d.kind, screen());
+                let id = d.id;
+                return Task::batch([
+                    Task::done(Msg::AnchorSizeChange { id, anchor, size: size(d.kind) }),
+                    Task::done(Msg::MarginChange { id, margin }),
+                    Task::done(Msg::ExclusiveZoneChange { id, zone_size: 0 }),
+                    Task::done(Msg::LayerChange { id, layer: Layer::Bottom }),
+                ]);
             }
             Msg::Frame => {
                 // One turn every 8 seconds, as in the mockup.
@@ -579,17 +774,44 @@ fn lyrics(s: &Widgets) -> Element<'_, Msg> {
 }
 
 fn view(s: &Widgets, id: Id) -> Element<'_, Msg> {
-    match s.ids.get(&id) {
-        Some(Kind::Usage) => usage(s),
-        Some(Kind::Music) => music(s),
-        Some(Kind::Weather) => weather(s),
-        Some(Kind::Lyrics) => lyrics(s),
-        None => Space::new().into(),
+    let Some(&kind) = s.ids.get(&id) else { return Space::new().into() };
+    let body = match kind {
+        Kind::Usage => usage(s),
+        Kind::Music => music(s),
+        Kind::Weather => weather(s),
+        Kind::Lyrics => lyrics(s),
+    };
+    match s.drag.filter(|d| d.id == id) {
+        // Full screen: the card where the pointer has taken it, over a light veil.
+        Some(d) if d.full => {
+            let (w, h) = size(kind);
+            let card = container(body).width(w as f32).height(h as f32);
+            container(card)
+                .padding(iced::Padding { top: d.at.1, left: d.at.0, ..Default::default() })
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_| container::Style { background: Some(Background::Color(Color { a: 0.18, ..Color::BLACK })), ..Default::default() })
+                .into()
+        }
+        Some(_) => body,
+        None => iced::widget::mouse_area(body)
+            .on_move(move |p| Msg::Inside(kind, p))
+            .on_press(Msg::Grab(id))
+            .interaction(mouse::Interaction::Grab)
+            .into(),
     }
 }
 
 fn subscription(s: &Widgets) -> Subscription<Msg> {
     let mut subs = vec![iced::time::every(Duration::from_secs(1)).map(|_| Msg::Tick)];
+    if s.drag.is_some() {
+        subs.push(iced::event::listen_with(|event, _status, id| match event {
+            iced::Event::Mouse(mouse::Event::CursorMoved { position }) => Some(Msg::DragMove(id, position)),
+            iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => Some(Msg::Drop),
+            iced::Event::Window(iced::window::Event::Resized(size)) if size.width > 600.0 => Some(Msg::DragResized(id)),
+            _ => None,
+        }));
+    }
     // The record only turns while music plays.
     if s.track.as_ref().is_some_and(|t| t.playing) && s.cfg.animations {
         subs.push(iced::time::every(Duration::from_millis(50)).map(|_| Msg::Frame));
@@ -623,15 +845,35 @@ mod tests {
     fn widgets_keep_clear_of_the_bar() {
         let mut cfg = Config::default();
         cfg.bar_position = "top".into();
-        let (_, m) = place(&cfg, Kind::Usage);
+        let (_, m) = usual_place(&cfg, Kind::Usage);
         assert!(m.0 > cfg.bar_thickness() as i32);
-        let (_, m) = place(&cfg, Kind::Music);
+        let (_, m) = usual_place(&cfg, Kind::Music);
         assert_eq!(m.2, EDGE);
         cfg.bar_position = "bottom".into();
-        let (_, m) = place(&cfg, Kind::Music);
+        let (_, m) = usual_place(&cfg, Kind::Music);
         assert!(m.2 > cfg.bar_thickness() as i32 + EDGE);
         cfg.bar_position = "left".into();
-        let (_, m) = place(&cfg, Kind::Weather);
+        let (_, m) = usual_place(&cfg, Kind::Weather);
         assert_eq!(m.3, cfg.bar_thickness() as i32 + 8 + EDGE + MUSIC.0 as i32 + 14);
+    }
+
+    #[test]
+    fn widgets_put_by_hand() {
+        let mut cfg = Config::default();
+        let scr = (1920, 1080);
+        // Usual place: music at the bottom left, clear of the edge.
+        assert_eq!(corner(&cfg, Kind::Music, scr), (EDGE, 1080 - EDGE - MUSIC.1 as i32));
+        cfg.widget_music = "1,0".into();
+        // Top right, just under the bar.
+        let below_bar = cfg.bar_thickness() as i32 + 8 + 12;
+        assert_eq!(corner(&cfg, Kind::Music, scr), (1920 - 12 - MUSIC.0 as i32, below_bar));
+        assert_eq!(place(&cfg, Kind::Music, Some(scr)), (Anchor::Top | Anchor::Left, (below_bar, 0, 0, 1920 - 12 - MUSIC.0 as i32)));
+        // Without the screen size, the usual place.
+        assert_eq!(place(&cfg, Kind::Music, None).0, Anchor::Bottom | Anchor::Left);
+        cfg.widget_lyrics = "off".into();
+        assert!(!Kind::Lyrics.shown(&cfg));
+        assert!(Kind::Music.shown(&cfg));
+        cfg.widget_weather = "nonsense".into();
+        assert_eq!(Kind::Weather.spot(&cfg), None);
     }
 }

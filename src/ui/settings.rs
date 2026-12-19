@@ -5,6 +5,7 @@
 
 use super::{icon, pill};
 use crate::sys;
+use super::widgets::KINDS;
 use crate::theme::{accent_hex, bar_item_label, custom_hex, hex, hex_hsl, hsl_hex, surfaces, Config, Palette, BAR_END, BAR_START};
 use iced::widget::{button, column, container, image, mouse_area, pick_list, row, scrollable, slider, text, text_input, toggler, Space};
 use iced::{Alignment, Background, Border, Color, ContentFit, Element, Font, Length, Subscription, Task, Theme};
@@ -101,6 +102,11 @@ struct Settings {
     new_full: String,
     /// The colour being made with the + swatch.
     colour: Option<ColourEdit>,
+    /// The desktop in small, to place the widgets: screen size, pointer,
+    /// and the widget being dragged (index, grab point inside it, where it is now).
+    screen: (i32, i32),
+    wpointer: iced::Point,
+    wdrag: Option<(usize, iced::Vector, (f32, f32))>,
     ticks: u32,
 }
 
@@ -215,6 +221,12 @@ enum Msg {
     ForgetColour(&'static str, String),
     /// Choose a picture of your own for the desktop.
     AddWallpaper,
+    /// Placing the widgets on the small desktop.
+    WPointer(iced::Point),
+    WGrab,
+    WDrop,
+    WShow(usize, bool),
+    WReset,
     WallpaperAdded(Option<String>),
     Tick,
 }
@@ -304,6 +316,9 @@ impl Settings {
             new_login: String::new(),
             new_full: String::new(),
             colour: None,
+            screen: (1920, 1080),
+            wpointer: iced::Point::ORIGIN,
+            wdrag: None,
             ticks: 0,
         };
         s.place = s.cfg.weather_place.clone();
@@ -339,12 +354,64 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
     match m {
         Msg::Section(sec) => {
             s.section = sec;
+            if sec == Section::Desktop {
+                s.screen = super::widgets::screen().unwrap_or((1920, 1080));
+            }
             s.facts.read(sec);
             if sec == Section::Connections && s.wifi == Some(true) {
                 s.networks = sys::wifi_networks();
             }
         }
         Msg::Set(key, v) => s.set(key, v),
+        Msg::WPointer(pt) => {
+            s.wpointer = pt;
+            if let Some((i, grab, _)) = s.wdrag {
+                let (k, _) = mini_scale(s.screen);
+                let (x0, y0, rx, ry) = super::widgets::room(&s.cfg, KINDS[i], s.screen);
+                let snap = |v: f32| if v < 0.02 { 0.0 } else if v > 0.98 { 1.0 } else { v };
+                let fx = snap(((pt.x - grab.x - x0 as f32 * k) / (rx.max(1) as f32 * k)).clamp(0.0, 1.0));
+                let fy = snap(((pt.y - grab.y - y0 as f32 * k) / (ry.max(1) as f32 * k)).clamp(0.0, 1.0));
+                s.wdrag = Some((i, grab, (fx, fy)));
+            }
+        }
+        Msg::WGrab => {
+            let (k, _) = mini_scale(s.screen);
+            let pt = s.wpointer;
+            // The top-most widget under the pointer (drawn last).
+            for (i, kind) in KINDS.iter().enumerate().rev() {
+                if !kind.shown(&s.cfg) {
+                    continue;
+                }
+                let (x, y) = super::widgets::corner(&s.cfg, *kind, s.screen);
+                let (w, h) = kind.size();
+                let r = iced::Rectangle { x: x as f32 * k, y: y as f32 * k, width: w as f32 * k, height: h as f32 * k };
+                if r.contains(pt) {
+                    let now = kind.spot(&s.cfg).unwrap_or_else(|| fraction(&s.cfg, s.screen, *kind, (x, y)));
+                    s.wdrag = Some((i, pt - iced::Point::new(r.x, r.y), now));
+                    break;
+                }
+            }
+        }
+        Msg::WDrop => {
+            if let Some((i, _, (fx, fy))) = s.wdrag.take() {
+                s.set(KINDS[i].key(), Val::Str(format!("{fx:.3},{fy:.3}")));
+            }
+        }
+        Msg::WShow(i, on) => {
+            s.set(KINDS[i].key(), Val::Str(if on { String::new() } else { "off".into() }));
+            // All may have been off, and the widgets closed: start them.
+            if on {
+                return update(s, Msg::Widgets(true));
+            }
+        }
+        Msg::WReset => {
+            for kind in KINDS {
+                if kind.shown(&s.cfg) {
+                    Config::set(kind.key(), "");
+                }
+            }
+            s.cfg = Config::load();
+        }
         Msg::AddWallpaper => {
             return Task::perform(
                 async {
@@ -1116,11 +1183,97 @@ fn time(s: &Settings) -> Element<'_, Msg> {
     .into()
 }
 
+/// Width of the small desktop, and its scale from the real one.
+const MINI_W: f32 = 560.0;
+
+fn mini_scale(screen: (i32, i32)) -> (f32, f32) {
+    let k = MINI_W / screen.0.max(1) as f32;
+    (k, screen.1 as f32 * k)
+}
+
+/// A corner in pixels as (x, y) across the free room, 0-1.
+fn fraction(cfg: &Config, screen: (i32, i32), kind: super::widgets::Kind, (x, y): (i32, i32)) -> (f32, f32) {
+    let (x0, y0, rx, ry) = super::widgets::room(cfg, kind, screen);
+    (((x - x0) as f32 / rx.max(1) as f32).clamp(0.0, 1.0), ((y - y0) as f32 / ry.max(1) as f32).clamp(0.0, 1.0))
+}
+
+/// The desktop in small: grab a widget and drop it where it should go.
+fn widget_board(s: &Settings) -> Element<'_, Msg> {
+    let p = s.p;
+    let (k, mini_h) = mini_scale(s.screen);
+    let current = advina_wallpaper::find(&s.cfg.wallpaper).id;
+    let mut layers: Vec<Element<Msg>> = Vec::new();
+    match s.thumbs.iter().find(|t| t.0 == current) {
+        Some((_, _, h)) => layers.push(
+            container(image(h.clone()).content_fit(ContentFit::Fill).width(MINI_W).height(mini_h).border_radius(14.0))
+                .width(MINI_W)
+                .height(mini_h)
+                .clip(true)
+                .into(),
+        ),
+        None => layers.push(container(Space::new()).width(MINI_W).height(mini_h).style(super::card(p.s0, 14.0)).into()),
+    }
+    // The bar.
+    let t = s.cfg.bar_thickness() as f32 * k;
+    let bar = container(Space::new()).style(super::card(p.panel_alpha(0.9), 0.0));
+    let (bar, pad) = match s.cfg.bar_position.as_str() {
+        "bottom" => (bar.width(MINI_W).height(t), iced::Padding { top: mini_h - t, ..Default::default() }),
+        "left" => (bar.width(t).height(mini_h), iced::Padding::ZERO),
+        "right" => (bar.width(t).height(mini_h), iced::Padding { left: MINI_W - t, ..Default::default() }),
+        _ => (bar.width(MINI_W).height(t), iced::Padding::ZERO),
+    };
+    layers.push(container(bar).padding(pad).into());
+    for (i, kind) in KINDS.iter().enumerate() {
+        if !kind.shown(&s.cfg) {
+            continue;
+        }
+        let dragging = s.wdrag.is_some_and(|d| d.0 == i);
+        let (x, y) = match s.wdrag {
+            Some((j, _, (fx, fy))) if j == i => {
+                let (x0, y0, rx, ry) = super::widgets::room(&s.cfg, *kind, s.screen);
+                (x0 + (fx * rx as f32).round() as i32, y0 + (fy * ry as f32).round() as i32)
+            }
+            _ => super::widgets::corner(&s.cfg, *kind, s.screen),
+        };
+        let (w, h) = kind.size();
+        let accent = p.accent;
+        let card = container(text(kind.label()).size(11).color(if dragging { p.s1 } else { p.text }))
+            .center_x(w as f32 * k)
+            .center_y(h as f32 * k)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(if dragging { accent } else { Color { a: 0.92, ..p.s1 } })),
+                border: Border { radius: 10.0.into(), width: 1.5, color: accent },
+                ..container::Style::default()
+            });
+        layers.push(container(card).padding(iced::Padding { top: y as f32 * k, left: x as f32 * k, ..Default::default() }).into());
+    }
+    let board = container(iced::widget::stack(layers).width(MINI_W).height(mini_h)).width(MINI_W).height(mini_h).clip(true);
+    mouse_area(board)
+        .on_move(Msg::WPointer)
+        .on_press(Msg::WGrab)
+        .on_release(Msg::WDrop)
+        .interaction(if s.wdrag.is_some() { iced::mouse::Interaction::Grabbing } else { iced::mouse::Interaction::Grab })
+        .into()
+}
+
 fn desktop(s: &Settings) -> Element<'_, Msg> {
     let p = s.p;
+    let mut placing: Vec<Element<Msg>> = vec![
+        container(widget_board(s)).center_x(Length::Fill).into(),
+        row![
+            text("Grab a widget and drop it where you want it, one by one.").size(12).color(p.muted).width(Length::Fill),
+            small_button(p, "Usual places", false, Some(Msg::WReset)),
+        ]
+        .align_y(Alignment::Center)
+        .into(),
+    ];
+    for (i, kind) in KINDS.iter().enumerate() {
+        placing.push(line(p, kind.label(), None, switch(p, kind.shown(&s.cfg), move |b| Msg::WShow(i, b))));
+    }
     column![
         title(p, "Desktop"),
         group(p, "Motion", vec![line(p, "Animations", Some("Windows and wallpapers fade in, the record turns".into()), switch(p, s.cfg.animations, |b| Msg::Set("animations", Val::Bool(b))))]),
+        group(p, "Place the widgets", placing),
         group(p, "Widgets", vec![
             line(p, "Widgets", Some("System usage, music, weather and lyrics on the desktop".into()), switch(p, s.cfg.widgets, Msg::Widgets)),
             line(
@@ -1246,6 +1399,13 @@ fn subscription(s: &Settings) -> Subscription<Msg> {
     let mut subs = vec![iced::time::every(Duration::from_secs(3)).map(|_| Msg::Tick)];
     if s.screens.confirming() {
         subs.push(iced::time::every(Duration::from_secs(1)).map(|_| Msg::Screens(super::screens::DMsg::Tick)));
+    }
+    // A widget let go outside the small desktop still lands.
+    if s.wdrag.is_some() {
+        subs.push(iced::event::listen_with(|event, _, _| match event {
+            iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => Some(Msg::WDrop),
+            _ => None,
+        }));
     }
     Subscription::batch(subs)
 }

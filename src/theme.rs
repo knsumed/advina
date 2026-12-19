@@ -65,6 +65,12 @@ pub struct Config {
     /// Colours of the user's own ("#RRGGBB"), shown after the built-in ones.
     pub custom_accents: Vec<String>,
     pub custom_backgrounds: Vec<String>,
+    /// Where each desktop widget sits: "" (its usual place), "off", or
+    /// "x,y" (0-1, across the room the screen leaves it).
+    pub widget_usage: String,
+    pub widget_music: String,
+    pub widget_weather: String,
+    pub widget_lyrics: String,
 }
 
 impl Default for Config {
@@ -100,6 +106,10 @@ impl Default for Config {
             camera_mic: true,
             custom_accents: Vec::new(),
             custom_backgrounds: Vec::new(),
+            widget_usage: String::new(),
+            widget_music: String::new(),
+            widget_weather: String::new(),
+            widget_lyrics: String::new(),
         }
     }
 }

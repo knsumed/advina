@@ -234,15 +234,22 @@ les widgets de la maquette, au-dessus du fond d'écran et sous les fenêtres :
   l'onde avance avec la chanson ; précédent, -10 s, lecture/pause, +10 s,
   suivant (via `playerctl`, donc n'importe quel lecteur MPRIS).
 - **Météo** : température, ciel et 3 jours, depuis Open-Meteo (gratuit, sans
-  compte). La ville se règle dans Réglages › Apparence › Desktop ; vide, elle
+  compte). La ville se règle dans Réglages › Desktop ; vide, elle
   est trouvée à partir de la connexion internet. Actualisée toutes les 30 min,
   la dernière prévision est gardée hors ligne.
 - **Paroles** (en bas à droite) : paroles synchronisées depuis LRCLIB, la ligne
   chantée en couleur d'accent.
 
+**Les placer** : attrapez un widget par une partie sans bouton, glissez-le et
+lâchez-le où vous voulez sur le bureau ; il garde sa place (clés
+`widget_usage`, `widget_music`, `widget_weather`, `widget_lyrics` du config,
+`"x,y"` de 0 à 1, ou `"off"`). Réglages › Desktop montre aussi le bureau en
+petit pour les déplacer un par un, un interrupteur par widget et « Usual
+places » pour tout remettre.
+
 Les widgets évitent la barre où qu'elle soit, suivent les couleurs, et
-s'enlèvent avec l'interrupteur « Widgets » des Réglages. Clic droit à côté :
-toujours le menu du bureau.
+s'enlèvent tous avec l'interrupteur « Widgets » des Réglages. Clic droit à
+côté : toujours le menu du bureau.
 
 ## Boutique (Flatpak)
 
