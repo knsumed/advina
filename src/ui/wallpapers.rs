@@ -3,12 +3,12 @@
 //! carousel with the current one large in the middle. Choosing a picture
 //! applies it straight away; scroll or the arrow keys browse, Esc closes.
 
-use super::{icon, icon_filled, pill};
+use super::icon_filled;
 use crate::sys;
-use crate::theme::{hex, Config, Palette};
-use advina_wallpaper::{Source, Wallpaper, TAGS};
-use iced::widget::{button, column, container, image, mouse_area, responsive, row, stack, text, Space};
-use iced::{mouse, Alignment, Background, Border, Color, ContentFit, Element, Length, Padding, Subscription, Task};
+use crate::theme::{Config, Palette};
+use advina_wallpaper::{Source, Wallpaper};
+use iced::widget::{button, column, container, image, mouse_area, responsive, stack, text, Space};
+use iced::{mouse, Background, Border, Color, ContentFit, Element, Length, Padding, Subscription, Task};
 use iced_layershell::reexport::{Anchor, KeyboardInteractivity};
 use iced_layershell::to_layer_message;
 use std::time::Duration;
@@ -16,9 +16,6 @@ use std::time::Duration;
 const NAME: &str = "wallpapers";
 const THUMB: (u32, u32) = (560, 340);
 const STAR: &str = "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z";
-const SHUFFLE: &str = "M16 4h4v4M4 20L20 4M20 16v4h-4M15 15l5 5M4 4l5 5";
-const PLUS: &str = "M12 5v14M5 12h14";
-const CLOSE: &str = "M6 6l12 12M18 6L6 18";
 
 struct Picker {
     p: Palette,
@@ -30,6 +27,8 @@ struct Picker {
     favs: Vec<String>,
     /// Carousel position, eased towards the selected card.
     pos: f32,
+    /// Chosen while browsing, not yet written to the settings.
+    pending: Option<std::time::Instant>,
 }
 
 #[to_layer_message]
@@ -44,6 +43,8 @@ enum Msg {
     Add,
     Close,
     Frame,
+    /// Write a wallpaper chosen while browsing, once browsing pauses.
+    Commit,
     Thumb(usize, Option<(image::Handle, &'static str)>),
     Key(iced::keyboard::Event),
     Ignore,
@@ -59,16 +60,22 @@ impl Picker {
         self.visible().iter().position(|&i| self.all[i].id == self.current).unwrap_or(0)
     }
 
+    /// Show `id` as chosen; the desktop follows once browsing pauses (every
+    /// change reloads the compositor, the bar and the widgets).
     fn apply(&mut self, id: String) {
         if id != self.current {
-            Config::set("wallpaper", id.as_str());
             self.current = id;
+            self.pending = Some(std::time::Instant::now());
         }
     }
 
-    fn current_name(&self) -> String {
-        self.all.iter().find(|w| w.id == self.current).map(|w| w.name.clone()).unwrap_or_default()
+    /// Write the chosen wallpaper now.
+    fn flush(&mut self) {
+        if self.pending.take().is_some() {
+            Config::set("wallpaper", self.current.as_str());
+        }
     }
+
 }
 
 fn thumb(w: &Wallpaper) -> Option<(image::Handle, &'static str)> {
@@ -94,14 +101,17 @@ fn new() -> (Picker, Task<Msg>) {
             }
         }
     }
-    let mut picker = Picker { p: Palette::from_config(&cfg), all, thumbs, filter: "all", current, favs: cfg.favorite_wallpapers, pos: 0.0 };
+    let mut picker = Picker { p: Palette::from_config(&cfg), all, thumbs, filter: "all", current, favs: cfg.favorite_wallpapers, pos: 0.0, pending: None };
     picker.pos = picker.selected() as f32;
     (picker, Task::batch(tasks))
 }
 
 fn update(s: &mut Picker, m: Msg) -> Task<Msg> {
     match m {
-        Msg::Pick(id) => s.apply(id),
+        Msg::Pick(id) => {
+            s.apply(id);
+            s.flush();
+        }
         Msg::Step(d) => {
             let vis = s.visible();
             if !vis.is_empty() {
@@ -136,10 +146,19 @@ fn update(s: &mut Picker, m: Msg) -> Task<Msg> {
             }
         }
         Msg::Add => {
+            s.flush();
             sys::spawn(&sys::self_exe(), &["add-wallpaper"]);
             sys::quit(NAME);
         }
-        Msg::Close => sys::quit(NAME),
+        Msg::Close => {
+            s.flush();
+            sys::quit(NAME)
+        }
+        Msg::Commit => {
+            if s.pending.is_some_and(|t| t.elapsed() >= Duration::from_millis(350)) {
+                s.flush();
+            }
+        }
         Msg::Frame => {
             let target = s.selected() as f32;
             let d = target - s.pos;
@@ -153,10 +172,16 @@ fn update(s: &mut Picker, m: Msg) -> Task<Msg> {
                 }
             }
         }
+        Msg::Key(iced::keyboard::Event::KeyPressed { key: iced::keyboard::Key::Character(c), .. }) => match c.as_str() {
+            "f" | "F" => return update(s, Msg::Fav),
+            "s" | "S" => return update(s, Msg::Shuffle),
+            "a" | "A" => return update(s, Msg::Add),
+            _ => {}
+        },
         Msg::Key(iced::keyboard::Event::KeyPressed { key: iced::keyboard::Key::Named(k), .. }) => {
             use iced::keyboard::key::Named;
             match k {
-                Named::Escape | Named::Enter => sys::quit(NAME),
+                Named::Escape | Named::Enter => return update(s, Msg::Close),
                 Named::ArrowRight | Named::ArrowDown => return update(s, Msg::Step(1)),
                 Named::ArrowLeft | Named::ArrowUp => return update(s, Msg::Step(-1)),
                 _ => {}
@@ -184,61 +209,9 @@ fn card_geometry(d: f32, cx: f32) -> (f32, f32, f32) {
     }
 }
 
-fn round_button<'a>(content: Element<'a, Msg>, on: bool, p: Palette, msg: Msg) -> Element<'a, Msg> {
-    button(container(content).center(36)).padding(0).width(36).height(36).style(pill(p, on, p.s1, 18.0)).on_press(msg).into()
-}
 
 fn view(s: &Picker) -> Element<'_, Msg> {
     let p = s.p;
-    let is_fav = s.favs.contains(&s.current);
-
-    // ---- toolbar
-    let name = container(text(s.current_name()).size(14)).padding([9, 16]).style(super::card(p.s1, 18.0));
-    let dots = row(TAGS.iter().map(|&(tag, _label, color)| {
-        let on = s.filter == tag;
-        let swatch: Element<Msg> = if tag == "all" {
-            // A small rainbow for "all colours".
-            row(["#C2584B", "#D9B26A", "#8FA58C", "#6C88A8", "#8E6CB8"].iter().map(|c| {
-                container(Space::new().width(4.4).height(22)).style(super::card(hex(c), 0.0)).into()
-            }))
-            .into()
-        } else {
-            Space::new().width(22).height(22).into()
-        };
-        let dot = container(swatch).width(22).height(22).clip(true).style(super::card(hex(color), 11.0));
-        button(container(dot).center(32))
-            .padding(0)
-            .width(32)
-            .height(32)
-            .style(move |_, _| button::Style {
-                background: Some(Background::Color(if on { p.text } else { Color::TRANSPARENT })),
-                border: Border { radius: 16.0.into(), ..Border::default() },
-                ..button::Style::default()
-            })
-            .on_press(Msg::Filter(tag))
-            .into()
-    }))
-    .spacing(4)
-    .align_y(Alignment::Center);
-    let sep = || container(Space::new().width(1).height(24)).style(super::card(p.s2, 0.0));
-    let star_color = if is_fav { p.s1 } else { p.text };
-    let toolbar = container(
-        row![
-            name,
-            round_button(icon_filled(STAR, star_color, 16.0).into(), is_fav, p, Msg::Fav),
-            round_button(icon(SHUFFLE, p.text, 16.0).into(), false, p, Msg::Shuffle),
-            round_button(icon(PLUS, p.text, 16.0).into(), false, p, Msg::Add),
-            sep(),
-            dots,
-            sep(),
-            round_button(icon(CLOSE, p.text, 16.0).into(), false, p, Msg::Close),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center),
-    )
-    .padding(6)
-    .style(super::panel_style(p, 26.0));
-
     // ---- carousel
     let vis = s.visible();
     let pos = s.pos;
@@ -275,11 +248,6 @@ fn view(s: &Picker) -> Element<'_, Msg> {
                 .style(move |_, _| button::Style {
                     background: Some(Background::Color(if selected { p.accent } else { p.s1 })),
                     border: Border { radius: 20.0.into(), ..Border::default() },
-                    shadow: iced::Shadow {
-                        color: Color { a: if selected { 0.45 } else { 0.3 }, ..Color::BLACK },
-                        offset: iced::Vector::new(0.0, if selected { 24.0 } else { 12.0 }),
-                        blur_radius: if selected { 60.0 } else { 30.0 },
-                    },
                     ..button::Style::default()
                 })
                 .on_press(Msg::Pick(wp.id.clone()));
@@ -302,11 +270,9 @@ fn view(s: &Picker) -> Element<'_, Msg> {
         }
     });
 
-    let hint = text("Click a wallpaper to apply it · + adds your own · scroll to browse · Esc to close").size(14).color(p.text);
+    let hint = text("Click to apply · scroll or arrows to browse · F favourite · S shuffle · A add your own · Esc to close").size(14).color(p.text);
     let content = column![
         Space::new().height(Length::FillPortion(1)),
-        container(toolbar).center_x(Length::Fill),
-        Space::new().height(36),
         carousel,
         Space::new().height(28),
         container(hint).center_x(Length::Fill),
@@ -326,11 +292,14 @@ fn subscription(s: &Picker) -> Subscription<Msg> {
         iced::Event::Keyboard(k) => Some(Msg::Key(k)),
         _ => None,
     });
+    let mut subs = vec![keys];
     if (s.pos - s.selected() as f32).abs() > 0.0 {
-        Subscription::batch([keys, iced::time::every(Duration::from_millis(16)).map(|_| Msg::Frame)])
-    } else {
-        keys
+        subs.push(iced::time::every(Duration::from_millis(16)).map(|_| Msg::Frame));
     }
+    if s.pending.is_some() {
+        subs.push(iced::time::every(Duration::from_millis(100)).map(|_| Msg::Commit));
+    }
+    Subscription::batch(subs)
 }
 
 pub fn run() -> Result<(), iced_layershell::Error> {

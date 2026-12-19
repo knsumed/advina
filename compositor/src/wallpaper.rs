@@ -19,7 +19,7 @@ use smithay::{
 use crate::{state::Wm, CalloopData};
 
 /// How long a new wallpaper takes to fade in.
-const FADE: f32 = 0.45;
+const FADE: f32 = 0.9;
 
 /// What a screen shows: which picture, at which pixel size and scale.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -120,20 +120,21 @@ impl Wallpapers {
         screens.get(&output.name())?.current.as_ref().map(|c| (c.frosted.clone(), c.key.scale))
     }
 
-    /// The pictures to draw for `output`, front first, with their opacity.
-    /// Returns true while a fade is running.
-    pub fn layers(&self, output: &Output, animate: bool) -> (Vec<(MemoryRenderBuffer, f32)>, bool) {
+    /// The pictures to draw for `output`, front first, with their opacity
+    /// and zoom (the new one settles from 6 % larger while it fades in, the
+    /// old one drifts a little closer). Returns true while a fade is running.
+    pub fn layers(&self, output: &Output, animate: bool) -> (Vec<(MemoryRenderBuffer, f32, f64)>, bool) {
         let mut screens = self.screens.borrow_mut();
         let Some(screen) = screens.get_mut(&output.name()) else { return (Vec::new(), false) };
         let Some(cur) = &screen.current else { return (Vec::new(), false) };
         let t = if animate { (cur.since.elapsed().as_secs_f32() / FADE).clamp(0.0, 1.0) } else { 1.0 };
-        let alpha = 1.0 - (1.0 - t).powi(3);
+        let ease = 1.0 - (1.0 - t).powi(3);
         if t >= 1.0 {
             screen.previous = None;
         }
-        let mut out = vec![(cur.buffer.clone(), alpha)];
+        let mut out = vec![(cur.buffer.clone(), ease, 1.0 + 0.06 * (1.0 - ease as f64))];
         if let Some(prev) = &screen.previous {
-            out.push((prev.buffer.clone(), 1.0));
+            out.push((prev.buffer.clone(), 1.0, 1.0 + 0.03 * ease as f64));
         }
         (out, t < 1.0)
     }

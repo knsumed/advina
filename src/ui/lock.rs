@@ -28,6 +28,8 @@ struct Lock {
     error: Option<String>,
     shake: Option<Instant>,
     started: Instant,
+    /// First frame actually drawn: the intro starts there.
+    intro_at: Option<Instant>,
     now: chrono::DateTime<chrono::Local>,
     show_date: bool,
     power_open: bool,
@@ -72,6 +74,7 @@ fn boot() -> (Lock, Task<Msg>) {
         error: None,
         shake: None,
         started: Instant::now(),
+        intro_at: None,
         now: chrono::Local::now(),
         show_date: false,
         power_open: false,
@@ -134,6 +137,7 @@ fn update(s: &mut Lock, m: Msg) -> Task<Msg> {
         }
         Msg::Wallpaper(h) => s.wallpaper = h,
         Msg::Frame => {
+            s.intro_at.get_or_insert_with(Instant::now);
             if s.shake.is_some_and(|t| t.elapsed() > SHAKE) {
                 s.shake = None;
             }
@@ -331,11 +335,15 @@ fn view(s: &Lock, _window: iced::window::Id) -> Element<'_, Msg> {
         Some(h) => image(h.clone()).content_fit(ContentFit::Cover).width(Length::Fill).height(Length::Fill).into(),
         None => container(Space::new()).width(Length::Fill).height(Length::Fill).style(super::card(p.s0, 0.0)).into(),
     };
-    let dim = container(Space::new()).width(Length::Fill).height(Length::Fill).style(super::card(Color { a: 0.45, ..Color::BLACK }, 0.0));
+    // Coming in: the picture dims and the clock and password rise into place.
+    let intro = if s.cfg.animations { s.intro_at.map_or(0.0, |t| (t.elapsed().as_secs_f32() / 0.7).min(1.0)) } else { 1.0 };
+    let e = 1.0 - (1.0 - intro).powi(3);
+    let dim = container(Space::new()).width(Length::Fill).height(Length::Fill).style(super::card(Color { a: 0.45 * e, ..Color::BLACK }, 0.0));
 
     let middle = column![clock(s), login_box(s)].spacing(36).align_x(Alignment::Center);
     let page = column![
         Space::new().height(Length::Fill),
+        Space::new().height(120.0 * (1.0 - e)),
         middle,
         Space::new().height(Length::Fill),
         container(notes(s)).center_x(Length::Fill),

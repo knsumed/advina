@@ -28,6 +28,7 @@ impl SessionLockHandler for Wm {
         // A new lock replaces a previous one whose client went away.
         self.lock_surfaces.clear();
         self.locked = true;
+        self.lock_changed = Some(std::time::Instant::now());
         self.switcher = None;
         self.overview = None;
         self.shot.select = None;
@@ -46,6 +47,7 @@ impl SessionLockHandler for Wm {
 
     fn unlock(&mut self) {
         self.locked = false;
+        self.lock_changed = Some(std::time::Instant::now());
         self.lock_surfaces.clear();
         let top = self.top_window();
         self.focus_window(top);
@@ -110,21 +112,77 @@ impl Wm {
     }
 }
 
-/// What a locked screen shows: the lock surface only (blank until it exists).
+thread_local! {
+    /// When the lock screen of the current lock first had a picture.
+    static SHOWN: std::cell::Cell<(Option<std::time::Instant>, Option<std::time::Instant>)> = const { std::cell::Cell::new((None, None)) };
+}
+
+/// How long locking and unlocking animate.
+const LOCK_ANIM: f32 = 0.55;
+
+/// 0 → 1 (eased) while the lock / unlock animation runs, None after it.
+pub fn progress(since: Option<std::time::Instant>, animate: bool) -> Option<f32> {
+    let t = since?.elapsed().as_secs_f32() / LOCK_ANIM;
+    (animate && t < 1.0).then(|| 1.0 - (1.0 - t).powi(3))
+}
+
+/// What a locked screen shows: the lock surface only (black until it
+/// exists). While locking animates, the lock screen fades and settles in
+/// over the darkening desktop; input already goes to the lock only.
 pub fn locked_elements<R>(wm: &Wm, renderer: &mut R, output: &Output, front: Vec<WmElement<R>>) -> Vec<WmElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Texture + Clone + Send + 'static,
 {
+    use smithay::backend::renderer::element::utils::RescaleRenderElement;
     let mut out = front;
-    if let Some(surface) = wm.lock_surface_for(output) {
+    // The desktop darkens from the moment of locking...
+    let t = progress(wm.lock_changed, wm.theme.animations);
+    let scale = Scale::from(output.current_scale().fractional_scale());
+    let has_buffer = |s: &WlSurface| smithay::backend::renderer::utils::with_renderer_surface_state(s, |st| st.buffer().is_some()).unwrap_or(false);
+    let surface = wm.lock_surface_for(output);
+    if let Some(surface) = surface {
         configure(surface, output, wm);
-        let scale = Scale::from(output.current_scale().fractional_scale());
-        out.extend(
-            render_elements_from_surface_tree(renderer, surface.wl_surface(), (0, 0), scale, 1.0, Kind::Unspecified)
-                .into_iter()
-                .map(WmElement::Surface),
-        );
+    }
+    // ...and the lock screen fades in from its first picture, however long
+    // its program took to start.
+    let shown = surface.filter(|s| has_buffer(s.wl_surface())).map(|_| {
+        SHOWN.with(|c| {
+            let (lock, at) = c.get();
+            if lock != wm.lock_changed || at.is_none() {
+                let now = std::time::Instant::now();
+                c.set((wm.lock_changed, Some(now)));
+                now
+            } else {
+                at.unwrap()
+            }
+        })
+    });
+    let appear = shown.and_then(|at| progress(Some(at), wm.theme.animations));
+    if appear.is_some() {
+        crate::render::ANIMATING.with(|a| a.set(true));
+    }
+    if let (Some(surface), Some(_)) = (surface, shown) {
+        let t = appear;
+        let alpha = t.unwrap_or(1.0);
+        let elems = render_elements_from_surface_tree(renderer, surface.wl_surface(), (0, 0), scale, alpha, Kind::Unspecified);
+        match t {
+            Some(t) => {
+                let size = output.current_mode().map(|m| output.current_transform().transform_size(m.size)).unwrap_or_default();
+                let center = smithay::utils::Point::<i32, smithay::utils::Physical>::from((size.w / 2, size.h / 2));
+                let zoom = 1.0 + 0.05 * (1.0 - t as f64);
+                out.extend(elems.into_iter().map(|e| WmElement::Scaled(RescaleRenderElement::from_element(e, center, zoom))));
+            }
+            None => out.extend(elems.into_iter().map(WmElement::Surface)),
+        }
+    }
+    if let Some(t) = t {
+        // The desktop underneath, sinking into the dark.
+        if let Some(veil) = crate::render::solid(output, [0.0, 0.0, 0.0, 0.25 + 0.75 * t], &crate::render::LOCK_VEIL_ID) {
+            out.push(WmElement::Solid(veil));
+        }
+        out.extend(crate::render::screen_elements(wm, renderer, output, Vec::new()));
+        crate::render::ANIMATING.with(|a| a.set(true));
     }
     out
 }

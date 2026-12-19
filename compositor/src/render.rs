@@ -24,6 +24,7 @@ smithay::backend::renderer::element::render_elements! {
     Memory=MemoryRenderBufferRenderElement<R>,
     Scaled=RescaleRenderElement<WaylandSurfaceRenderElement<R>>,
     Solid=SolidColorRenderElement,
+    ZoomedMem=RescaleRenderElement<MemoryRenderBufferRenderElement<R>>,
 }
 
 impl<R: Renderer> std::fmt::Debug for WmElement<R> {
@@ -33,6 +34,7 @@ impl<R: Renderer> std::fmt::Debug for WmElement<R> {
             Self::Memory(e) => f.debug_tuple("Memory").field(e).finish(),
             Self::Scaled(e) => f.debug_tuple("Scaled").field(e).finish(),
             Self::Solid(e) => f.debug_tuple("Solid").field(e).finish(),
+            Self::ZoomedMem(e) => f.debug_tuple("ZoomedMem").field(e).finish(),
             Self::_GenericCatcher(_) => f.write_str("_GenericCatcher"),
         }
     }
@@ -68,7 +70,19 @@ where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Texture + Clone + Send + 'static,
 {
-    let mut out = screen_elements(wm, renderer, output, front);
+    let mut out = if wm.locked {
+        crate::lock::locked_elements(wm, renderer, output, front)
+    } else {
+        let mut out = screen_elements(wm, renderer, output, front);
+        // Just unlocked: the desktop comes up out of the dark.
+        if let Some(t) = crate::lock::progress(wm.lock_changed, wm.theme.animations) {
+            if let Some(veil) = solid(output, [0.0, 0.0, 0.0, 1.0 - t], &UNLOCK_ID) {
+                out.insert(0, WmElement::Solid(veil));
+            }
+            ANIMATING.with(|a| a.set(true));
+        }
+        out
+    };
     if wm.theme.night && !crate::screenshot::CAPTURING.with(|c| c.get()) {
         if let Some(tint) = night_tint(output) {
             out.insert(0, WmElement::Solid(tint));
@@ -79,6 +93,19 @@ where
 
 thread_local! {
     static NIGHT_ID: smithay::backend::renderer::element::Id = smithay::backend::renderer::element::Id::new();
+    static UNLOCK_ID: smithay::backend::renderer::element::Id = smithay::backend::renderer::element::Id::new();
+    pub static LOCK_VEIL_ID: smithay::backend::renderer::element::Id = smithay::backend::renderer::element::Id::new();
+}
+
+/// A colour (premultiplied RGBA) over the whole screen.
+pub fn solid(output: &Output, color: [f32; 4], id: &'static std::thread::LocalKey<smithay::backend::renderer::element::Id>) -> Option<SolidColorRenderElement> {
+    let mode = output.current_mode()?;
+    let size = output.current_transform().transform_size(mode.size);
+    let a = color[3];
+    let color = [color[0] * a, color[1] * a, color[2] * a, a];
+    // A new commit for every shade, so the damage tracker redraws it.
+    let commit = (a * 10_000.0) as usize;
+    Some(SolidColorRenderElement::new(id.with(|i| i.clone()), smithay::utils::Rectangle::from_size(size), commit, color, Kind::Unspecified))
 }
 
 /// Night light: a warm veil over the whole screen (orange at 18 %,
@@ -92,14 +119,11 @@ fn night_tint(output: &Output) -> Option<SolidColorRenderElement> {
     Some(SolidColorRenderElement::new(NIGHT_ID.with(|i| i.clone()), geo, 0usize, color, Kind::Unspecified))
 }
 
-fn screen_elements<R>(wm: &Wm, renderer: &mut R, output: &Output, front: Vec<WmElement<R>>) -> Vec<WmElement<R>>
+pub fn screen_elements<R>(wm: &Wm, renderer: &mut R, output: &Output, front: Vec<WmElement<R>>) -> Vec<WmElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Texture + Clone + Send + 'static,
 {
-    if wm.locked {
-        return crate::lock::locked_elements(wm, renderer, output, front);
-    }
     let Some(output_geo) = wm.space.output_geometry(output) else { return front };
     let scale = Scale::from(output.current_scale().fractional_scale());
     let mut out = front;
@@ -198,9 +222,14 @@ where
     // The desktop picture, under everything.
     wm.wallpapers.ensure(output, &wm.theme.wallpaper);
     let (walls, fading) = wm.wallpapers.layers(output, wm.theme.animations);
-    for (buffer, alpha) in walls {
+    let center = output.current_mode().map(|m| output.current_transform().transform_size(m.size)).map(|s| Point::<i32, Physical>::from((s.w / 2, s.h / 2))).unwrap_or_default();
+    for (buffer, alpha, zoom) in walls {
         if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, (0.0, 0.0), &buffer, Some(alpha), None, None, Kind::Unspecified) {
-            out.push(WmElement::Memory(e));
+            if (zoom - 1.0).abs() < 0.0005 {
+                out.push(WmElement::Memory(e));
+            } else {
+                out.push(WmElement::ZoomedMem(RescaleRenderElement::from_element(e, center, zoom)));
+            }
         }
     }
     if fading {

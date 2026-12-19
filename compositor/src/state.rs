@@ -74,6 +74,8 @@ pub struct Wm {
     pub session_lock_state: smithay::wayland::session_lock::SessionLockManagerState,
     /// The screen is locked: only the lock screen is shown and gets input.
     pub locked: bool,
+    /// When the screen was last locked or unlocked (for the animations).
+    pub lock_changed: Option<Instant>,
     pub lock_surfaces: Vec<(Output, smithay::wayland::session_lock::LockSurface)>,
     /// Every plugged-in screen, lit or not.
     pub screens: Vec<crate::displays::Known>,
@@ -179,6 +181,7 @@ impl Wm {
             primary_output: None,
             session_lock_state,
             locked: false,
+            lock_changed: None,
             lock_surfaces: Vec::new(),
             socket_name,
             compositor_state,

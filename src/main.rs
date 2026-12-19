@@ -36,13 +36,14 @@ fn usage() {
 
 /// What opens on a click draws on the CPU: starting the GPU renderer
 /// (wgpu probes every Vulkan/GL driver) costs one to three seconds, the CPU
-/// one a few milliseconds. The bar and the widgets stay open and animate,
+/// one a few milliseconds. The bar, the widgets and the full-screen
+/// wallpaper carousel animate large areas,
 /// so they keep the GPU. ICED_BACKEND (wgpu or tiny-skia) overrides this.
 fn pick_renderer(cmd: &str) {
     if std::env::var_os("ICED_BACKEND").is_some() {
         return;
     }
-    let gpu = matches!(cmd, "bar" | "widgets" | "lock" | "greeter");
+    let gpu = matches!(cmd, "bar" | "widgets" | "lock" | "greeter" | "wallpapers");
     std::env::set_var("ICED_BACKEND", if gpu { "wgpu" } else { "tiny-skia" });
 }
 
