@@ -7,7 +7,7 @@ arch=('x86_64' 'aarch64')
 url="https://github.com/knsumed/advina"
 license=('MIT' 'OFL-1.1')
 depends=('wayland' 'libxkbcommon' 'libglvnd' 'mesa' 'libinput' 'seatd' 'libdrm' 'systemd-libs' 'gcc-libs' 'glibc' 'pam')
-backup=('etc/pam.d/advina-lock')
+backup=('etc/pam.d/advina-lock' 'etc/xdg/xdg-desktop-portal-wlr/advina')
 makedepends=('cargo' 'git' 'make' 'curl')
 optdepends=(
   'curl: weather and lyrics widgets'
@@ -27,7 +27,8 @@ optdepends=(
   'foot: terminal'
   'xdg-utils: open the settings file'
   'adwaita-cursors: cursor theme'
-  'xdg-desktop-portal-gtk: file pickers and screen sharing'
+  'xdg-desktop-portal-gtk: file pickers'
+  'xdg-desktop-portal-wlr: screen sharing (Discord, OBS, browsers)'
 )
 options=('!debug')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")

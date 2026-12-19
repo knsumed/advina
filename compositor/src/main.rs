@@ -20,6 +20,7 @@ mod lock;
 mod overlay;
 mod overview;
 mod screenshot;
+mod screencopy;
 mod render;
 mod state;
 mod theme;
@@ -137,6 +138,12 @@ pub fn import_environment() {
     }
     let _ = std::process::Command::new("systemctl").arg("--user").arg("import-environment").args(&vars).status();
     let _ = std::process::Command::new("dbus-update-activation-environment").arg("--systemd").args(vars).status();
+    // Portals left running by an earlier session (KDE, say) still point at
+    // its screen and its settings: start them again for this one, so screen
+    // sharing goes through us. Nothing happens when they are not running.
+    let _ = std::process::Command::new("systemctl")
+        .args(["--user", "--no-block", "try-restart", "xdg-desktop-portal-wlr.service", "xdg-desktop-portal.service"])
+        .status();
 }
 
 /// Login screen mode: run only `advina greeter`, and stop when it exits

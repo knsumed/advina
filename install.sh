@@ -44,9 +44,9 @@ detect_distro() {
 
 # What it takes to build advina, then what the desktop uses at run time
 # (those are tried one by one, a missing one only gives a warning).
-RUNTIME_ARCH="gnome-keyring pipewire wireplumber brightnessctl networkmanager bluez bluez-utils playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-cursors xdg-desktop-portal-gtk xorg-xwayland libnotify flatpak pciutils"
-RUNTIME_FEDORA="gnome-keyring pipewire wireplumber brightnessctl NetworkManager bluez playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-cursor-theme xdg-desktop-portal-gtk xorg-x11-server-Xwayland libnotify flatpak pciutils"
-RUNTIME_DEBIAN="gnome-keyring libpam-gnome-keyring pipewire wireplumber brightnessctl network-manager bluez playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-icon-theme dbus-user-session xdg-desktop-portal-gtk xwayland libnotify-bin flatpak pciutils"
+RUNTIME_ARCH="gnome-keyring pipewire wireplumber brightnessctl networkmanager bluez bluez-utils playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-cursors xdg-desktop-portal-gtk xdg-desktop-portal-wlr xorg-xwayland libnotify flatpak pciutils"
+RUNTIME_FEDORA="gnome-keyring pipewire wireplumber brightnessctl NetworkManager bluez playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-cursor-theme xdg-desktop-portal-gtk xdg-desktop-portal-wlr xorg-x11-server-Xwayland libnotify flatpak pciutils"
+RUNTIME_DEBIAN="gnome-keyring libpam-gnome-keyring pipewire wireplumber brightnessctl network-manager bluez playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-icon-theme dbus-user-session xdg-desktop-portal-gtk xdg-desktop-portal-wlr xwayland libnotify-bin flatpak pciutils"
 
 install_packages() {
     case "$1" in

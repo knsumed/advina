@@ -189,32 +189,44 @@ where
 {
     let geo = wm.space.output_geometry(output).ok_or("screen is gone")?;
     let scale = output.current_scale().fractional_scale();
-    let size: Size<i32, Physical> = geo.size.to_f64().to_physical(scale).to_i32_round();
-    let buffer_size = Size::from((size.w, size.h));
-    let mut tex: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, buffer_size).map_err(|e| e.to_string())?;
-    let (data, flipped) = {
-        let mut fb = renderer.bind(&mut tex).map_err(|e| e.to_string())?;
-        CAPTURING.with(|c| c.set(true));
-        let elements = crate::render::output_elements(wm, renderer, output, Vec::new());
-        CAPTURING.with(|c| c.set(false));
-        let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
-        damage
-            .render_output(renderer, &mut fb, 0, &elements, wm.theme.background_f32())
-            .map_err(|e| format!("{e:?}"))?;
-        let mapping = renderer
-            .copy_framebuffer(&fb, Rectangle::from_size(buffer_size), Fourcc::Abgr8888)
-            .map_err(|e| e.to_string())?;
-        // OpenGL reads rows bottom first from an off-screen texture; `flipped`
-        // says the rows are already upright.
-        let flipped = !mapping.flipped();
-        let data = renderer.map_texture(&mapping).map_err(|e| e.to_string())?.to_vec();
-        (data, flipped)
-    };
+    let (data, size, flipped) = render_rgba(renderer, wm, output, Transform::Normal)?;
     let local = Rectangle::new(rect.loc - geo.loc, rect.size);
     let phys = local.to_f64().to_physical(scale).to_i32_round();
     let phys = phys.intersection(Rectangle::from_size(size)).ok_or("nothing to capture")?;
     let rgba = crop(&data, size.w as usize, size.h as usize, phys, flipped);
     Ok((rgba, phys.size.w as u32, phys.size.h as u32))
+}
+
+/// Draw the whole screen off-screen (without the pointer): RGBA rows, the
+/// size in pixels, and whether the rows are bottom first. `transform` turns
+/// the picture the way the screen shows it (Normal: upright).
+pub fn render_rgba<R>(renderer: &mut R, wm: &Wm, output: &Output, transform: Transform) -> Result<(Vec<u8>, Size<i32, Physical>, bool), String>
+where
+    R: Renderer + ImportAll + ImportMem + Offscreen<GlesTexture> + Bind<GlesTexture> + ExportMem,
+    R::TextureId: Texture + Clone + Send + 'static,
+{
+    let geo = wm.space.output_geometry(output).ok_or("screen is gone")?;
+    let scale = output.current_scale().fractional_scale();
+    let upright: Size<i32, Physical> = geo.size.to_f64().to_physical(scale).to_i32_round();
+    let size = transform.transform_size(upright);
+    let buffer_size = Size::from((size.w, size.h));
+    let mut tex: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, buffer_size).map_err(|e| e.to_string())?;
+    let mut fb = renderer.bind(&mut tex).map_err(|e| e.to_string())?;
+    CAPTURING.with(|c| c.set(true));
+    let elements = crate::render::output_elements(wm, renderer, output, Vec::new());
+    CAPTURING.with(|c| c.set(false));
+    let mut damage = OutputDamageTracker::new(upright, scale, transform);
+    damage
+        .render_output(renderer, &mut fb, 0, &elements, wm.theme.background_f32())
+        .map_err(|e| format!("{e:?}"))?;
+    let mapping = renderer
+        .copy_framebuffer(&fb, Rectangle::from_size(buffer_size), Fourcc::Abgr8888)
+        .map_err(|e| e.to_string())?;
+    // OpenGL reads rows bottom first from an off-screen texture; `flipped`
+    // says the rows are already upright.
+    let flipped = !mapping.flipped();
+    let data = renderer.map_texture(&mapping).map_err(|e| e.to_string())?.to_vec();
+    Ok((data, size, flipped))
 }
 
 fn save(rgba: &[u8], w: u32, h: u32) -> Done {

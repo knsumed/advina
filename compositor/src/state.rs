@@ -127,6 +127,8 @@ pub struct Wm {
     pub shot: crate::screenshot::Shots,
     /// Windows put away by Super+D, to bring back.
     pub show_desktop: Vec<Window>,
+    /// Screen sharing frames waiting for the next draw.
+    pub screencopy: Vec<crate::screencopy::Pending>,
 }
 
 impl Wm {
@@ -140,6 +142,7 @@ impl Wm {
         let layer_shell_state = WlrLayerShellState::new::<Self>(&dh);
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
+        crate::screencopy::init(&dh, &event_loop.handle());
         let mut seat_state = SeatState::new();
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
@@ -212,6 +215,7 @@ impl Wm {
             overview: None,
             shot: crate::screenshot::Shots { tx: crate::screenshot::init(&event_loop.handle()), ..Default::default() },
             show_desktop: Vec::new(),
+            screencopy: Vec::new(),
         }
     }
 

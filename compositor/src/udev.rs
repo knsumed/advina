@@ -629,8 +629,10 @@ fn render_screen(data: &mut CalloopData, node: DrmNode, crtc: crtc::Handle) {
     let output = screen.output.clone();
     let cursor = cursor_elements(wm, &mut udev.cursor, &mut renderer, &output);
     let elements = crate::render::output_elements(wm, &mut renderer, &output, cursor);
+    let mut changed = false;
     match screen.drm_output.render_frame(&mut renderer, &elements, wm.theme.background_f32(), FrameFlags::DEFAULT) {
         Ok(result) => {
+            changed = !result.is_empty;
             if !result.is_empty {
                 match screen.drm_output.queue_frame(None) {
                     Ok(()) => screen.pending = true,
@@ -642,6 +644,7 @@ fn render_screen(data: &mut CalloopData, node: DrmNode, crtc: crtc::Handle) {
     }
     drop(elements);
     crate::screenshot::capture_if_requested(&mut renderer, wm, &output);
+    crate::screencopy::serve(&mut renderer, wm, &output, changed);
     send_frames(wm, &output);
 }
 

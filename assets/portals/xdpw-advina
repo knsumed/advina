@@ -1,0 +1,6 @@
+# xdg-desktop-portal-wlr settings for advina sessions.
+# Share the screen at once, without asking for a picker program: with
+# several screens the first one is shared.
+[screencast]
+chooser_type=none
+max_fps=60

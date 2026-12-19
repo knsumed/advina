@@ -49,6 +49,7 @@ Recommends:     foot
 Recommends:     xdg-utils
 Recommends:     adwaita-cursor-theme
 Recommends:     xdg-desktop-portal-gtk
+Recommends:     xdg-desktop-portal-wlr
 
 %global debug_package %{nil}
 
@@ -91,4 +92,6 @@ mkdir -p %{buildroot}%{_datadir}/fonts/advina
 %{_datadir}/applications/advina-files.desktop
 %{_datadir}/applications/advina-terminal.desktop
 %{_datadir}/fonts/advina/
+%{_datadir}/xdg-desktop-portal/advina-portals.conf
+%config(noreplace) %{_sysconfdir}/xdg/xdg-desktop-portal-wlr/advina
 %config(noreplace) %{_sysconfdir}/pam.d/advina-lock

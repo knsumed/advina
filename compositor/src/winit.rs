@@ -92,6 +92,7 @@ pub fn init_winit(
                 }
                 backend.submit(Some(&[damage])).unwrap();
                 crate::screenshot::capture_if_requested(backend.renderer(), state, &output);
+                crate::screencopy::serve(backend.renderer(), state, &output, true);
 
                 state.space.elements().for_each(|window| {
                     window.send_frame(
