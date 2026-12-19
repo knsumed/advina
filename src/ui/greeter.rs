@@ -337,7 +337,7 @@ fn view(s: &Greeter) -> Element<'_, Msg> {
     let middle = column![clock_badge(p, &s.cfg, s.started, s.now, s.show_date, Msg::ToggleDate), login].spacing(36).align_x(Alignment::Center);
     let page = column![Space::new().height(Length::Fill), middle, Space::new().height(Length::Fill)].padding(36).width(Length::Fill).align_x(Alignment::Center);
 
-    let brand = container(row![super::logo(30.0), text("advina").size(17).color(p.text)].spacing(10).align_y(Alignment::Center)).padding(36);
+    let brand = container(row![super::logo(30.0, p.accent), text("advina").size(17).color(p.text)].spacing(10).align_y(Alignment::Center)).padding(36);
     let left = container(session_corner(s)).align_left(Length::Fill).align_bottom(Length::Fill).padding(36);
     let right = container(power_corner(s)).align_right(Length::Fill).align_bottom(Length::Fill).padding(36);
     stack![back, dim, page, brand, left, right].into()

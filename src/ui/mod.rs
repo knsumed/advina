@@ -139,9 +139,17 @@ pub mod icon {
     pub const CLIP: &str = "M9 4h6v3H9zM7 5.5H5v15h14v-15h-2";
 }
 
-/// The advina logo: three rounded brown stars.
-pub fn logo<'a>(size: f32) -> Svg<'a> {
-    svg(svg::Handle::from_memory(include_bytes!("../../assets/logo.svg").as_slice())).width(size).height(size)
+/// The advina logo: three rounded stars in shades of the accent colour
+/// (dark, medium, light), so it follows the theme.
+pub fn logo<'a>(size: f32, accent: Color) -> Svg<'a> {
+    svg(svg::Handle::from_memory(logo_svg(accent).into_bytes())).width(size).height(size)
+}
+
+/// The logo's SVG with its three shades taken from `accent`.
+pub fn logo_svg(accent: Color) -> String {
+    // The file's own browns are replaced: keep them in step with assets/logo.svg.
+    let shade = |k: f32| Palette::hex_of(Color { r: accent.r * k, g: accent.g * k, b: accent.b * k, a: 1.0 });
+    include_str!("../../assets/logo.svg").replace("#704C3B", &shade(0.62)).replace("#8E6651", &shade(0.80)).replace("#C9A189", &shade(1.0))
 }
 
 pub fn icon<'a>(path: &str, color: Color, size: f32) -> Svg<'a> {
@@ -263,5 +271,15 @@ mod tests {
         // Half a wave moves the bumps.
         let c = scallop_points_turned(0.0, 0.0, 100.0, n, 0.1, std::f32::consts::PI / n as f32);
         assert!(a.iter().zip(&c).any(|(p, q)| (p.x - q.x).abs() > 1.0));
+    }
+}
+
+#[cfg(test)]
+mod logo_tests {
+    #[test]
+    fn logo_takes_the_accent() {
+        let svg = super::logo_svg(crate::theme::hex("#A6D9B5"));
+        assert!(svg.contains("#A6D9B5"), "light star is the accent");
+        assert!(!svg.contains("#704C3B") && !svg.contains("#8E6651") && !svg.contains("#C9A189"), "no brown left");
     }
 }

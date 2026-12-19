@@ -130,7 +130,7 @@ fn page(s: &Welcome) -> Element<'_, Msg> {
     let step = if s.step > SCREENS_STEP { s.step - 1 } else { s.step };
     match step {
         0 => column![
-            logo(150.0),
+            logo(150.0, p.accent),
             heading(p, "Welcome to advina", "Your desktop, made from scratch. Let's set up a few things — it takes a minute."),
         ]
         .spacing(26)

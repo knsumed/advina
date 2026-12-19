@@ -978,7 +978,7 @@ fn places<'a>(s: &Files) -> Element<'a, Msg> {
         item("Trash".into(), files::trash_dir().join("files"), glyph::TRASH),
     ]
     .spacing(2);
-    let header = row![super::logo(30.0), text("Files").size(18).font(bold()).color(p.text)].spacing(10).align_y(Alignment::Center);
+    let header = row![super::logo(30.0, p.accent), text("Files").size(18).font(bold()).color(p.text)].spacing(10).align_y(Alignment::Center);
 
     // How full the disk of this folder is.
     let disk: Element<Msg> = match files::disk_space(&s.cwd) {

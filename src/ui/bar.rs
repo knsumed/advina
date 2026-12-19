@@ -92,8 +92,8 @@ fn view(b: &Bar) -> Element<'_, Msg> {
 
     let item = |id: &str| -> Element<'_, Msg> {
         match id {
-            "apps" if vertical => round(super::logo(20.0).into(), Msg::Open("search")),
-            "apps" => button(row![super::logo(20.0), text("Applications").size(14)].spacing(8).align_y(Alignment::Center))
+            "apps" if vertical => round(super::logo(20.0, p.accent).into(), Msg::Open("search")),
+            "apps" => button(row![super::logo(20.0, p.accent), text("Applications").size(14)].spacing(8).align_y(Alignment::Center))
                 .padding([6, 12])
                 .style(pill(p, false, p.s1, 15.0))
                 .on_press(Msg::Open("search"))

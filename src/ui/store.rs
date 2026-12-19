@@ -452,7 +452,7 @@ fn updates(s: &Store) -> Element<'_, Msg> {
 
 fn view(s: &Store) -> Element<'_, Msg> {
     let p = s.p;
-    let header = row![super::logo(30.0), text("Store").size(18).font(bold()).color(p.text)].spacing(10).align_y(Alignment::Center);
+    let header = row![super::logo(30.0, p.accent), text("Store").size(18).font(bold()).color(p.text)].spacing(10).align_y(Alignment::Center);
     let nav = column(PAGES.iter().map(|&(pg, label, path)| {
         let on = s.page == pg;
         let fg = if on { p.s1 } else { p.text };

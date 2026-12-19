@@ -1346,7 +1346,7 @@ fn privacy(s: &Settings) -> Element<'_, Msg> {
 
 fn about_page(s: &Settings) -> Element<'_, Msg> {
     let p = s.p;
-    let logo = super::logo(88.0);
+    let logo = super::logo(88.0, p.accent);
     let rows = s.about.iter().map(|(k, v)| line(p, k, None, text(v.clone()).size(14).color(p.muted).into())).collect();
     column![
         title(p, "About"),
