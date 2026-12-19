@@ -75,6 +75,7 @@ pub struct Config {
     pub widget_music: String,
     pub widget_weather: String,
     pub widget_lyrics: String,
+    pub widget_notes: String,
     /// Icon theme for app logos (folder name in an icons directory).
     pub icon_theme: String,
     /// Cursor theme ("" = the system's) and size.
@@ -142,6 +143,7 @@ impl Default for Config {
             widget_music: String::new(),
             widget_weather: String::new(),
             widget_lyrics: String::new(),
+            widget_notes: String::new(),
             icon_theme: crate::icons::DEFAULT_THEME.into(),
             cursor_theme: String::new(),
             cursor_size: 24,

@@ -19,6 +19,8 @@ struct Panel {
     night: bool,
     game: bool,
     volume: Option<(u8, bool)>,
+    /// Apps playing sound, each with its own volume.
+    apps: Vec<sys::AppSound>,
     brightness: Option<u8>,
     profile: Option<String>,
     clips: Vec<(String, String)>,
@@ -40,6 +42,8 @@ enum Msg {
     Record,
     Mute,
     Volume(u8),
+    AppVolume(usize, u8),
+    AppMute(usize),
     Brightness(u8),
     Profile(&'static str),
     Clip(usize),
@@ -63,6 +67,7 @@ impl Panel {
             ssid: None,
             bt: None,
             volume: None,
+            apps: vec![],
             brightness: None,
             profile: None,
             clips: vec![],
@@ -101,6 +106,9 @@ impl Panel {
         if self.fresh("volume") {
             self.volume = st.volume;
         }
+        if self.fresh("apps") {
+            self.apps = st.apps;
+        }
         if self.fresh("brightness") {
             self.brightness = st.brightness;
         }
@@ -121,6 +129,8 @@ pub struct State {
     night: bool,
     game: bool,
     volume: Option<(u8, bool)>,
+    /// Apps playing sound, each with its own volume.
+    apps: Vec<sys::AppSound>,
     brightness: Option<u8>,
     profile: Option<String>,
     clips: Vec<(String, String)>,
@@ -136,6 +146,7 @@ fn read_state() -> Task<Msg> {
             let ssid = sc.spawn(sys::wifi_ssid);
             let bt = sc.spawn(sys::bluetooth_on);
             let volume = sc.spawn(sys::volume);
+            let apps = sc.spawn(sys::app_sounds);
             let brightness = sc.spawn(sys::brightness);
             let profile = sc.spawn(sys::power_profile);
             let clips = sc.spawn(|| sys::clipboard(4));
@@ -147,6 +158,7 @@ fn read_state() -> Task<Msg> {
                 ssid: ssid.join().ok().flatten(),
                 bt: bt.join().ok().flatten(),
                 volume: volume.join().ok().flatten(),
+                apps: apps.join().unwrap_or_default(),
                 brightness: brightness.join().ok().flatten(),
                 profile: profile.join().ok().flatten(),
                 clips: clips.join().unwrap_or_default(),
@@ -204,6 +216,21 @@ fn update(s: &mut Panel, m: Msg) -> Task<Msg> {
             sys::set_volume(v);
             s.volume = Some((v, false));
             s.hold("volume");
+        }
+        Msg::AppVolume(i, v) => {
+            if let Some(a) = s.apps.get_mut(i) {
+                sys::set_app_volume(&a.ids, v);
+                a.volume = v;
+                a.muted = false;
+                s.hold("apps");
+            }
+        }
+        Msg::AppMute(i) => {
+            if let Some(a) = s.apps.get_mut(i) {
+                a.muted = !a.muted;
+                sys::set_app_mute(&a.ids, a.muted);
+                s.hold("apps");
+            }
         }
         Msg::Brightness(v) => {
             sys::set_brightness(v);
@@ -291,6 +318,37 @@ fn slider_row<'a>(p: Palette, path: &'static str, value: u8, msg: fn(u8) -> Msg,
     row![ic, sl, text(format!("{value}%")).size(12).color(p.muted).width(36)].spacing(10).align_y(Alignment::Center).into()
 }
 
+/// One app's volume: its name over a thin slider; the badge mutes it.
+fn app_row<'a>(p: Palette, a: &'a sys::AppSound, i: usize) -> Element<'a, Msg> {
+    let initial = a.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+    let fg = if a.muted { p.muted } else { p.text };
+    let badge = button(container(text(initial).size(13).color(fg)).center(26)).padding(0).width(26).height(26).style(pill(p, false, p.s2, 13.0)).on_press(Msg::AppMute(i));
+    let sl = slider(0..=100u8, a.volume.min(100), move |v| Msg::AppVolume(i, v)).height(18).style(move |_, _| slider::Style {
+        rail: slider::Rail {
+            backgrounds: (Background::Color(if a.muted { p.s3 } else { Color { a: 0.8, ..p.accent } }), Background::Color(p.s2)),
+            width: 5.0,
+            border: Border { radius: 3.0.into(), ..Border::default() },
+        },
+        handle: slider::Handle {
+            shape: slider::HandleShape::Circle { radius: 7.0 },
+            background: Background::Color(p.text),
+            border_width: 0.0,
+            border_color: Color::TRANSPARENT,
+        },
+    });
+    let label = if a.muted { "Muted".to_string() } else { format!("{}%", a.volume) };
+    let name: String = a.name.chars().take(28).collect();
+    row![
+        Space::new().width(8),
+        badge,
+        column![text(name).size(12).color(fg), sl].spacing(0).width(Length::Fill),
+        text(label).size(11).color(p.muted).width(36),
+    ]
+    .spacing(10)
+    .align_y(Alignment::Center)
+    .into()
+}
+
 fn view(s: &Panel) -> Element<'_, Msg> {
     let p = s.p;
     let now = chrono::Local::now();
@@ -328,6 +386,10 @@ fn view(s: &Panel) -> Element<'_, Msg> {
     }
     if let Some((v, _)) = s.volume {
         sliders = sliders.push(slider_row(p, super::icon::SOUND, v, Msg::Volume, Some(Msg::Mute)));
+        // Each app playing sound, under the main volume.
+        for (i, a) in s.apps.iter().enumerate() {
+            sliders = sliders.push(app_row(p, a, i));
+        }
     }
 
     let current = s.profile.clone().unwrap_or_default();

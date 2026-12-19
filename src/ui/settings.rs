@@ -1668,7 +1668,7 @@ fn desktop(s: &Settings) -> Element<'_, Msg> {
         group(p, "Motion", vec![line(p, "Animations", Some("Windows and wallpapers fade in, the record turns".into()), switch(p, s.cfg.animations, |b| Msg::Set("animations", Val::Bool(b))))]),
         group(p, "Place the widgets", placing),
         group(p, "Widgets", vec![
-            line(p, "Widgets", Some("System usage, music, weather and lyrics on the desktop".into()), switch(p, s.cfg.widgets, Msg::Widgets)),
+            line(p, "Widgets", Some("System usage, music, weather, lyrics and notes on the desktop".into()), switch(p, s.cfg.widgets, Msg::Widgets)),
             line(
                 p,
                 "Transparency",

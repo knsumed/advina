@@ -159,6 +159,69 @@ pub fn set_default_sink(id: u32) {
     spawn("wpctl", &["set-default", &id.to_string()]);
 }
 
+/// One app playing sound: all its streams, as one slider.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppSound {
+    pub name: String,
+    /// PipeWire node ids of its streams.
+    pub ids: Vec<u32>,
+    /// 0-150, as wpctl shows it.
+    pub volume: u8,
+    pub muted: bool,
+}
+
+/// Apps playing sound right now, from `pw-dump`.
+pub fn app_sounds() -> Vec<AppSound> {
+    run("pw-dump", &[]).map(|s| parse_app_sounds(&s)).unwrap_or_default()
+}
+
+pub fn parse_app_sounds(dump: &str) -> Vec<AppSound> {
+    let Ok(serde_json::Value::Array(objects)) = serde_json::from_str::<serde_json::Value>(dump) else { return vec![] };
+    let mut out: Vec<AppSound> = Vec::new();
+    for o in &objects {
+        if o["type"] != "PipeWire:Interface:Node" {
+            continue;
+        }
+        let info = &o["info"];
+        let props = &info["props"];
+        if props["media.class"] != "Stream/Output/Audio" {
+            continue;
+        }
+        let Some(id) = o["id"].as_u64() else { continue };
+        let name = ["application.name", "application.process.binary", "node.description", "node.name"]
+            .iter()
+            .find_map(|k| props[*k].as_str().filter(|v| !v.trim().is_empty()))
+            .unwrap_or("App")
+            .trim()
+            .to_string();
+        // Volumes are linear; wpctl (and so the sliders) show their cube root.
+        let p = &info["params"]["Props"][0];
+        // Like wpctl: the channel volumes, else the main one.
+        let chan = p["channelVolumes"].as_array().and_then(|v| v.iter().filter_map(|x| x.as_f64()).reduce(f64::max));
+        let linear = chan.or_else(|| p["volume"].as_f64()).unwrap_or(1.0);
+        let volume = (linear.max(0.0).cbrt() * 100.0).round().clamp(0.0, 150.0) as u8;
+        let muted = p["mute"].as_bool().unwrap_or(false);
+        match out.iter_mut().find(|a| a.name.eq_ignore_ascii_case(&name)) {
+            Some(a) => a.ids.push(id as u32),
+            None => out.push(AppSound { name, ids: vec![id as u32], volume, muted }),
+        }
+    }
+    out
+}
+
+pub fn set_app_volume(ids: &[u32], pct: u8) {
+    for id in ids {
+        spawn("wpctl", &["set-volume", &id.to_string(), &format!("{pct}%")]);
+        spawn("wpctl", &["set-mute", &id.to_string(), "0"]);
+    }
+}
+
+pub fn set_app_mute(ids: &[u32], mute: bool) {
+    for id in ids {
+        spawn("wpctl", &["set-mute", &id.to_string(), if mute { "1" } else { "0" }]);
+    }
+}
+
 pub fn toggle_mute() {
     spawn("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]);
 }
@@ -525,6 +588,27 @@ pub fn clipboard_copy(line: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn app_sounds_from_pw_dump() {
+        let dump = r#"[
+          {"id": 40, "type": "PipeWire:Interface:Node", "info": {"props": {"media.class": "Audio/Sink", "node.name": "speakers"}}},
+          {"id": 71, "type": "PipeWire:Interface:Node", "info": {"props": {"media.class": "Stream/Output/Audio", "application.name": "Firefox"},
+             "params": {"Props": [{"volume": 0.3, "mute": false, "channelVolumes": [0.125, 0.125]}]}}},
+          {"id": 72, "type": "PipeWire:Interface:Node", "info": {"props": {"media.class": "Stream/Output/Audio", "application.name": "Firefox"},
+             "params": {"Props": [{"volume": 1.0, "mute": false, "channelVolumes": [1.0]}]}}},
+          {"id": 80, "type": "PipeWire:Interface:Node", "info": {"props": {"media.class": "Stream/Output/Audio", "application.process.binary": "discord"},
+             "params": {"Props": [{"mute": true, "channelVolumes": [1.0, 1.0]}]}}},
+          {"id": 90, "type": "PipeWire:Interface:Node", "info": {"props": {"media.class": "Stream/Input/Audio", "application.name": "OBS"}}}
+        ]"#;
+        let apps = parse_app_sounds(dump);
+        assert_eq!(apps.len(), 2);
+        assert_eq!(apps[0], AppSound { name: "Firefox".into(), ids: vec![71, 72], volume: 50, muted: false });
+        assert_eq!(apps[1].name, "discord");
+        assert!(apps[1].muted);
+        assert_eq!(apps[1].volume, 100);
+        assert!(parse_app_sounds("not json").is_empty());
+    }
+
     use super::*;
 
     #[test]

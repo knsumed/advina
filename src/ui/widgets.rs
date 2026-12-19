@@ -1,5 +1,6 @@
 //! Desktop widgets, as in the mockup: system usage (top right), now playing
-//! and the weather (bottom left), synced lyrics (bottom right). Each one is a
+//! and the weather (bottom left), synced lyrics (bottom right), notes to type in
+//! (top left). Each one is a
 //! small layer surface on the bottom layer: above the wallpaper, under the
 //! windows, and the bare desktop around them still gets its right-click menu.
 
@@ -8,7 +9,7 @@ use crate::sys::{self, Track};
 use crate::theme::{Config, Palette};
 use crate::widgetdata::{self as data, Sky, Weather};
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
-use iced::widget::{button, column, container, row, stack, text, Space};
+use iced::widget::{button, column, container, row, stack, text, text_editor, Space};
 use iced::window::Id;
 use iced::{mouse, Alignment, Background, Border, Color, Element, Font, Length, Point, Rectangle, Renderer, Subscription, Task, Theme};
 use iced_layershell::reexport::{Anchor, KeyboardInteractivity, Layer, NewLayerShellSettings, OutputOption};
@@ -23,9 +24,10 @@ pub enum Kind {
     Music,
     Weather,
     Lyrics,
+    Notes,
 }
 
-pub const KINDS: [Kind; 4] = [Kind::Usage, Kind::Music, Kind::Weather, Kind::Lyrics];
+pub const KINDS: [Kind; 5] = [Kind::Usage, Kind::Music, Kind::Weather, Kind::Lyrics, Kind::Notes];
 
 impl Kind {
     /// Its config key.
@@ -35,6 +37,7 @@ impl Kind {
             Kind::Music => "widget_music",
             Kind::Weather => "widget_weather",
             Kind::Lyrics => "widget_lyrics",
+            Kind::Notes => "widget_notes",
         }
     }
 
@@ -44,6 +47,7 @@ impl Kind {
             Kind::Music => "Music",
             Kind::Weather => "Weather",
             Kind::Lyrics => "Lyrics",
+            Kind::Notes => "Notes",
         }
     }
 
@@ -53,6 +57,7 @@ impl Kind {
             Kind::Music => &cfg.widget_music,
             Kind::Weather => &cfg.widget_weather,
             Kind::Lyrics => &cfg.widget_lyrics,
+            Kind::Notes => &cfg.widget_notes,
         }
     }
 
@@ -120,6 +125,7 @@ const USAGE: (u32, u32) = (3 * 104 + 2 * 12, 104);
 const MUSIC: (u32, u32) = (470, 180);
 const WEATHER: (u32, u32) = (270, 180);
 const LYRICS: (u32, u32) = (300, 292);
+const NOTES: (u32, u32) = (300, 250);
 const EDGE: i32 = 28;
 
 const CLOUD: &str = "M7 15a4 4 0 0 1-.6-7.96A5.5 5.5 0 0 1 17 8a3.5 3.5 0 0 1 .5 7z";
@@ -176,6 +182,9 @@ struct Widgets {
     menu: Option<Id>,
     /// When the settings file last changed (to follow Settings at once).
     modified: Option<SystemTime>,
+    /// The notes widget's text, and when it was last typed in (saved a moment later).
+    notes: text_editor::Content,
+    notes_dirty: Option<Instant>,
 }
 
 /// While dragging, the widget's surface covers the whole screen (so it keeps
@@ -219,6 +228,8 @@ enum Msg {
     UsualPlace(Kind),
     /// Look whether Settings changed the widgets.
     Watch,
+    /// Typing in the notes.
+    Notes(text_editor::Action),
 }
 
 /// Where a widget goes: where it was put by hand, or its usual place.
@@ -242,6 +253,7 @@ fn usual_place(cfg: &Config, kind: Kind) -> (Anchor, (i32, i32, i32, i32)) {
         Kind::Music => (Anchor::Bottom | Anchor::Left, (0, 0, b, l)),
         Kind::Weather => (Anchor::Bottom | Anchor::Left, (0, 0, b, l + MUSIC.0 as i32 + 14)),
         Kind::Lyrics => (Anchor::Bottom | Anchor::Right, (0, r, b, 0)),
+        Kind::Notes => (Anchor::Top | Anchor::Left, (t, 0, 0, l)),
     }
 }
 
@@ -251,6 +263,7 @@ fn size(kind: Kind) -> (u32, u32) {
         Kind::Music => MUSIC,
         Kind::Weather => WEATHER,
         Kind::Lyrics => LYRICS,
+        Kind::Notes => NOTES,
     }
 }
 
@@ -287,6 +300,8 @@ impl Widgets {
             drag: None,
             menu: None,
             modified: Config::modified(),
+            notes: text_editor::Content::with_text(&read_notes()),
+            notes_dirty: None,
         };
         s.read_third();
         let mut tasks = Vec::new();
@@ -299,7 +314,8 @@ impl Widgets {
                 anchor,
                 exclusive_zone: Some(-1),
                 margin: Some(margin),
-                keyboard_interactivity: KeyboardInteractivity::None,
+                // The notes take the keyboard when clicked.
+                keyboard_interactivity: if kind == Kind::Notes { KeyboardInteractivity::OnDemand } else { KeyboardInteractivity::None },
                 output_option: OutputOption::Active,
                 events_transparent: false,
                 namespace: Some("advina-widgets".into()),
@@ -405,6 +421,10 @@ impl Widgets {
     fn update(&mut self, m: Msg) -> Task<Msg> {
         match m {
             Msg::Tick => {
+                if self.notes_dirty.is_some_and(|t| t.elapsed() >= Duration::from_millis(800)) {
+                    self.notes_dirty = None;
+                    write_notes(&self.notes.text());
+                }
                 if self.cfg.game_pause_widgets && sys::game_on() {
                     return Task::none();
                 }
@@ -441,6 +461,13 @@ impl Widgets {
                 }
             }
             Msg::MenuClose => self.menu = None,
+            Msg::Notes(action) => {
+                let edit = action.is_edit();
+                self.notes.perform(action);
+                if edit {
+                    self.notes_dirty = Some(Instant::now());
+                }
+            }
             Msg::Remove(kind) => {
                 self.menu = None;
                 Config::set(kind.key(), "off");
@@ -857,6 +884,55 @@ fn lyrics(s: &Widgets) -> Element<'_, Msg> {
     card(p, column![head, container(body).padding([4, 4]).height(Length::Fill), wave].spacing(10), [18.0; 4])
 }
 
+const PENCIL: &str = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4";
+
+/// Where the notes are kept.
+fn notes_path() -> std::path::PathBuf {
+    Config::path().with_file_name("notes.txt")
+}
+
+fn read_notes() -> String {
+    std::fs::read_to_string(notes_path()).unwrap_or_default()
+}
+
+fn write_notes(t: &str) {
+    let path = notes_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    // Write then rename, so a crash never leaves half the notes.
+    let tmp = path.with_extension("txt.tmp");
+    if std::fs::write(&tmp, t).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
+/// A sticky note: click and type, it is saved by itself.
+fn notes(s: &Widgets) -> Element<'_, Msg> {
+    let p = s.p;
+    let head = row![
+        super::badge(40.0, p.accent, 10, 0.09, icon(PENCIL, p.s1, 16.0).into()),
+        text("Notes").size(17).font(semibold()).color(p.text).width(Length::Fill),
+    ]
+    .spacing(12)
+    .align_y(Alignment::Center);
+    let editor = text_editor(&s.notes)
+        .placeholder("Click and write something…")
+        .on_action(Msg::Notes)
+        .size(14)
+        .height(Length::Fill)
+        .padding([4, 2])
+        .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+        .style(move |_, _| text_editor::Style {
+            background: Background::Color(Color::TRANSPARENT),
+            border: Border::default(),
+            placeholder: p.muted,
+            value: p.text,
+            selection: Color { a: 0.35, ..p.accent },
+        });
+    card(p, column![head, editor].spacing(8), [18.0, 20.0, 16.0, 20.0])
+}
+
 /// The right-click menu over a widget: back to its usual place, or remove it.
 fn menu<'a>(p: Palette, kind: Kind) -> Element<'a, Msg> {
     let pill = |label: &'a str, msg: Msg, strong: bool| {
@@ -903,6 +979,7 @@ fn view(s: &Widgets, id: Id) -> Element<'_, Msg> {
         Kind::Music => music(s),
         Kind::Weather => weather(s),
         Kind::Lyrics => lyrics(s),
+        Kind::Notes => notes(s),
     };
     match s.drag.filter(|d| d.id == id) {
         // Full screen: the card where the pointer has taken it, over a light veil.

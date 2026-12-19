@@ -223,6 +223,9 @@ impl Wm {
                     pointer.frame(self);
                     return;
                 }
+            } else if let Some(surface) = self.desktop_layer_wanting_focus_at(pos) {
+                // A desktop widget you can type in (the notes).
+                keyboard.set_focus(self, Some(surface.into()), serial);
             } else if self.surface_under(pos).is_none() {
                 self.focus_window(None);
                 // Right click on the bare desktop: the desktop menu.
@@ -248,6 +251,19 @@ impl Wm {
                     return Some(l.wl_surface().clone());
                 }
                 return None;
+            }
+        }
+        None
+    }
+
+    /// A layer under the windows (a desktop widget) at `pos` that takes the keyboard.
+    fn desktop_layer_wanting_focus_at(&self, pos: Point<f64, Logical>) -> Option<WlSurface> {
+        let output = self.space.output_under(pos).next()?;
+        let geo = self.space.output_geometry(output)?;
+        let map = layer_map_for_output(output);
+        for layer in [Layer::Bottom, Layer::Background] {
+            if let Some(l) = map.layer_under(layer, pos - geo.loc.to_f64()) {
+                return l.can_receive_keyboard_focus().then(|| l.wl_surface().clone());
             }
         }
         None
