@@ -312,7 +312,7 @@ pub fn connect_device(mac: &str) -> Result<(), String> {
     if connected(mac) {
         let _ = run_all("bluetoothctl", &["trust", mac], Duration::from_secs(5));
         remember(mac, true);
-        return Ok(());
+        return audio_check(mac);
     }
     ready(mac);
     let mut last = String::new();
@@ -321,7 +321,7 @@ pub fn connect_device(mac: &str) -> Result<(), String> {
         if ok || text.contains("Connection successful") || connected(mac) {
             let _ = run_all("bluetoothctl", &["trust", mac], Duration::from_secs(5));
             remember(mac, true);
-            return Ok(());
+            return audio_check(mac);
         }
         last = text;
         if last.contains("profile-unavailable") || last.contains("No default controller") || last.contains("NotReady") {
@@ -335,6 +335,96 @@ pub fn connect_device(mac: &str) -> Result<(), String> {
     }
     crate::sys::log_line(&format!("bluetooth connect {mac}: {}", last.trim()));
     connect_error(&last)
+}
+
+/// Headphones and speakers: "connected" means nothing until the sound
+/// system made an output of them. Wait for it and make it the one in use;
+/// if it does not come, repair what usually stops it and try once more.
+fn audio_check(mac: &str) -> Result<(), String> {
+    let info = out("bluetoothctl", &["info", mac]).unwrap_or_default();
+    if !is_audio(&info) {
+        return Ok(());
+    }
+    if let Some(id) = wait_audio(mac, 8) {
+        let _ = run_all("wpctl", &["set-default", &id.to_string()], Duration::from_secs(3));
+        return Ok(());
+    }
+    if !bt_audio_installed() {
+        crate::sys::log_line("bluetooth: PipeWire has no Bluetooth module (libspa bluez5)");
+        return Err("Bluetooth audio is not installed: run advina-update".into());
+    }
+    crate::sys::log_line(&format!("bluetooth {mac}: connected but no sound output, restarting WirePlumber"));
+    let _ = wireplumber_without_seat_check();
+    let _ = run_all("systemctl", &["--user", "restart", "wireplumber.service"], Duration::from_secs(10));
+    std::thread::sleep(Duration::from_secs(2));
+    let _ = run_all("bluetoothctl", &["disconnect", mac], Duration::from_secs(10));
+    std::thread::sleep(Duration::from_secs(1));
+    let _ = run_all("bluetoothctl", &["connect", mac], Duration::from_secs(25));
+    if let Some(id) = wait_audio(mac, 10) {
+        let _ = run_all("wpctl", &["set-default", &id.to_string()], Duration::from_secs(3));
+        return Ok(());
+    }
+    let (_, log) = run_all("journalctl", &["--user", "-u", "wireplumber", "-n", "15", "--no-pager"], Duration::from_secs(5));
+    crate::sys::log_line(&format!("bluetooth {mac}: still no sound output. WirePlumber says:\n{log}"));
+    Err("Connected, but it gives no sound output (details in advina-report)".into())
+}
+
+/// Does `bluetoothctl info` describe something that plays sound?
+pub fn is_audio(info: &str) -> bool {
+    info.lines().any(|l| {
+        let l = l.trim();
+        l.starts_with("UUID: Audio Sink") || l.starts_with("UUID: Headset") || l.starts_with("UUID: Handsfree") || l.starts_with("Icon: audio")
+    })
+}
+
+/// Wait up to `secs` for the sound output of a Bluetooth device.
+fn wait_audio(mac: &str, secs: u64) -> Option<u32> {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(secs) {
+        if let Some(id) = out("pw-dump", &[]).and_then(|j| audio_node(&j, mac)) {
+            return Some(id);
+        }
+        std::thread::sleep(Duration::from_millis(700));
+    }
+    None
+}
+
+/// The id of the PipeWire output made for the device `mac`, from pw-dump.
+pub fn audio_node(dump: &str, mac: &str) -> Option<u32> {
+    let v: serde_json::Value = serde_json::from_str(dump).ok()?;
+    v.as_array()?.iter().find_map(|o| {
+        let props = o.get("info")?.get("props")?;
+        let addr = props.get("api.bluez5.address")?.as_str()?;
+        let class = props.get("media.class")?.as_str()?;
+        (addr.eq_ignore_ascii_case(mac) && class == "Audio/Sink").then(|| o.get("id")?.as_u64().map(|i| i as u32))?
+    })
+}
+
+fn bt_audio_installed() -> bool {
+    ["/usr/lib/spa-0.2/bluez5", "/usr/lib64/spa-0.2/bluez5", "/usr/lib/x86_64-linux-gnu/spa-0.2/bluez5", "/usr/lib/aarch64-linux-gnu/spa-0.2/bluez5"]
+        .iter()
+        .any(|d| std::path::Path::new(d).is_dir())
+}
+
+/// WirePlumber only lets Bluetooth audio work for a login it sees as
+/// active; some logins are not seen that way. Turn that check off for this
+/// user. True when the file was written now.
+pub fn wireplumber_without_seat_check() -> bool {
+    let dir = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| crate::files::home().join(".config"))
+        .join("wireplumber/wireplumber.conf.d");
+    let path = dir.join("50-advina-bluetooth.conf");
+    if path.exists() {
+        return false;
+    }
+    let _ = std::fs::create_dir_all(&dir);
+    std::fs::write(
+        &path,
+        "# Written by advina: Bluetooth audio whether or not the login looks active.\n\
+         wireplumber.profiles = {\n  main = {\n    monitor.bluez.seat-monitoring = disabled\n  }\n}\n",
+    )
+    .is_ok()
 }
 
 fn connect_error(text: &str) -> Result<(), String> {
@@ -478,6 +568,19 @@ pub fn forget_device(mac: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bluetooth_audio_is_found() {
+        assert!(is_audio("Device AA\n\tIcon: audio-headset\n"));
+        assert!(is_audio("\tUUID: Audio Sink                (0000110b-0000-1000-8000-00805f9b34fb)\n"));
+        assert!(!is_audio("\tIcon: input-mouse\n\tUUID: Human Interface Device\n"));
+        let dump = r#"[{"id":31,"info":{"props":{"media.class":"Audio/Sink","node.name":"alsa"}}},
+            {"id":77,"info":{"props":{"media.class":"Audio/Source","api.bluez5.address":"AA:BB:CC:DD:EE:FF"}}},
+            {"id":78,"info":{"props":{"media.class":"Audio/Sink","api.bluez5.address":"AA:BB:CC:DD:EE:FF"}}},
+            {"id":5,"type":"PipeWire:Interface:Client"}]"#;
+        assert_eq!(audio_node(dump, "aa:bb:cc:dd:ee:ff"), Some(78));
+        assert_eq!(audio_node(dump, "11:22:33:44:55:66"), None);
+    }
 
     #[test]
     fn bluetooth_state_is_read() {

@@ -49,6 +49,16 @@ run() { printf '$ %s\n' "$*"; "$@" 2>&1 || true; }
     run brightnessctl -m
     ls /sys/class/power_supply 2>/dev/null
     ls "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" 2>/dev/null | grep -E '^advina-.*pid$|^pipewire|^bus$'
+    section "Bluetooth"
+    run systemctl is-active bluetooth.service
+    run rfkill list bluetooth
+    run bluetoothctl show
+    for mac in $(bluetoothctl devices Paired 2>/dev/null | awk '{print $2}'); do run bluetoothctl info "$mac"; done
+    ls -d /usr/lib/spa-0.2/bluez5 /usr/lib64/spa-0.2/bluez5 /usr/lib/*-linux-gnu/spa-0.2/bluez5 2>/dev/null || echo "no PipeWire Bluetooth module"
+    run systemctl --user is-active pipewire.service wireplumber.service pipewire-pulse.service
+    run wpctl status
+    journalctl --user -u wireplumber -b --no-pager 2>/dev/null | tail -n 30
+    journalctl -u bluetooth -b --no-pager 2>/dev/null | tail -n 30
     for f in session.log session.old.log popups.log apps.log; do
         section "$f (last 200 lines)"
         if [ -f "$STATE/$f" ]; then tail -n 200 "$STATE/$f"; else echo "none"; fi
