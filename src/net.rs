@@ -266,16 +266,31 @@ fn ready(mac: &str) {
     let _ = run_all("rfkill", &["unblock", "bluetooth"], Duration::from_secs(3));
     let _ = run_all("bluetoothctl", &["power", "on"], Duration::from_secs(5));
     if !list(None).iter().any(|(m, _)| m == mac) {
-        let _ = run_all("bluetoothctl", &["--timeout", "8", "scan", "on"], Duration::from_secs(12));
+        // Search until it shows up (at most 8 s), not the whole time.
+        let child = Command::new("bluetoothctl").args(["--timeout", "8", "scan", "on"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+        if let Ok(mut child) = child {
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(9) {
+                std::thread::sleep(Duration::from_millis(400));
+                if list(None).iter().any(|(m, _)| m == mac) || matches!(child.try_wait(), Ok(Some(_))) {
+                    break;
+                }
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
+
+// Note: `bluetoothctl --timeout N` always runs the full N seconds, even
+// when the command is done at once: only searches use it.
 
 /// One step of connecting, for the connect window.
 pub fn pair(mac: &str) -> Result<(), String> {
     ready(mac);
     // No agent to answer questions here: "just works" pairing (the other
     // device, a phone say, may show a code to accept).
-    let (ok, text) = run_all("bluetoothctl", &["--agent", "NoInputNoOutput", "--timeout", "30", "pair", mac], Duration::from_secs(35));
+    let (ok, text) = run_all("bluetoothctl", &["--agent", "NoInputNoOutput", "pair", mac], Duration::from_secs(35));
     if ok || text.contains("Pairing successful") || text.contains("AlreadyExists") {
         let _ = run_all("bluetoothctl", &["trust", mac], Duration::from_secs(5));
         return Ok(());
@@ -293,10 +308,16 @@ pub fn pair(mac: &str) -> Result<(), String> {
 }
 
 pub fn connect_device(mac: &str) -> Result<(), String> {
+    // Headphones often connect by themselves right after pairing.
+    if connected(mac) {
+        let _ = run_all("bluetoothctl", &["trust", mac], Duration::from_secs(5));
+        remember(mac, true);
+        return Ok(());
+    }
     ready(mac);
     let mut last = String::new();
     for attempt in 0..3 {
-        let (ok, text) = run_all("bluetoothctl", &["--timeout", "20", "connect", mac], Duration::from_secs(25));
+        let (ok, text) = run_all("bluetoothctl", &["connect", mac], Duration::from_secs(25));
         if ok || text.contains("Connection successful") || connected(mac) {
             let _ = run_all("bluetoothctl", &["trust", mac], Duration::from_secs(5));
             remember(mac, true);
@@ -435,7 +456,7 @@ pub fn restore() {
             continue;
         }
         for _ in 0..2 {
-            let (ok, text) = run_all("bluetoothctl", &["--timeout", "12", "connect", mac], Duration::from_secs(16));
+            let (ok, text) = run_all("bluetoothctl", &["connect", mac], Duration::from_secs(16));
             if ok || text.contains("Connection successful") || connected(mac) {
                 break;
             }
