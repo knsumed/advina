@@ -154,6 +154,8 @@ main() {
 
     check_nvidia
 
+    enable_services
+
     use_advina_login "$distro"
 
     if [ "${ADVINA_UPDATING:-0}" = "1" ]; then
@@ -180,6 +182,23 @@ install_icons() {
     fi
     # Its installer asks about updates on a terminal: no terminal, no question.
     (cd "$src" && bash ./install.sh </dev/null >/dev/null) || warn "could not install the icons"
+}
+
+# Services some distributions (Arch) install but leave off: Bluetooth, and
+# the power modes (unless TLP or tuned already handle power). Never fatal.
+enable_services() {
+    has_unit() { systemctl cat "$1" >/dev/null 2>&1; }
+    if has_unit bluetooth.service && ! systemctl is-enabled --quiet bluetooth.service 2>/dev/null; then
+        step "Turning on the Bluetooth service"
+        $SUDO systemctl enable --now bluetooth.service || warn "could not start Bluetooth"
+        command -v rfkill >/dev/null && { rfkill unblock bluetooth 2>/dev/null || true; }
+    fi
+    if has_unit power-profiles-daemon.service && ! systemctl is-enabled --quiet power-profiles-daemon.service 2>/dev/null &&
+        ! systemctl is-active --quiet tlp.service 2>/dev/null && ! systemctl is-active --quiet tuned.service 2>/dev/null; then
+        step "Turning on power modes"
+        $SUDO systemctl enable --now power-profiles-daemon.service || warn "could not start power-profiles-daemon"
+    fi
+    return 0
 }
 
 # On a KDE machine that starts on SDDM, the advina login screen takes over
