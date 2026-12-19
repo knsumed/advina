@@ -28,6 +28,7 @@ mod net;
 mod notify;
 mod pam;
 mod sys;
+mod sysmon;
 mod sysadmin;
 mod theme;
 mod ui;
@@ -144,6 +145,18 @@ fn main() {
             let args: Vec<String> = std::env::args().skip(2).collect();
             if let Err(e) = ui::terminal::run(args) {
                 eprintln!("advina terminal: {e}");
+                std::process::exit(1);
+            }
+            Ok(())
+        }
+        "sys-monitor" => {
+            if sys::already_running("sys-monitor") {
+                return;
+            }
+            let r = ui::sysmon::run();
+            sys::release_instance("sys-monitor");
+            if let Err(e) = r {
+                eprintln!("advina sys-monitor: {e}");
                 std::process::exit(1);
             }
             Ok(())

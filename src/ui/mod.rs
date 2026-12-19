@@ -16,6 +16,7 @@ pub mod screens;
 pub mod search;
 pub mod settings;
 pub mod store;
+pub mod sysmon;
 pub mod terminal;
 pub mod welcome;
 pub mod widgets;
@@ -179,24 +180,38 @@ pub fn logo_svg(accent: Color) -> String {
 /// advina's own apps whose icons take their colours from the theme (the
 /// Store and the Terminal), drawn again when the settings change.
 pub fn themed_icon(id: &str) -> Option<svg::Handle> {
-    type Cache = Option<(Option<std::time::SystemTime>, svg::Handle, svg::Handle)>;
+    type Cache = Option<(Option<std::time::SystemTime>, [svg::Handle; 3])>;
     thread_local! {
         static CACHE: std::cell::RefCell<Cache> = const { std::cell::RefCell::new(None) };
     }
-    let store = match id {
-        "advina-store" => true,
-        "advina-terminal" => false,
+    let i = match id {
+        "advina-store" => 0,
+        "advina-terminal" => 1,
+        "advina-sys-monitor" => 2,
         _ => return None,
     };
     let now = crate::theme::Config::modified();
     CACHE.with_borrow_mut(|c| {
-        if !c.as_ref().is_some_and(|(when, ..)| *when == now) {
+        if !c.as_ref().is_some_and(|(when, _)| *when == now) {
             let p = Palette::from_config(&crate::theme::Config::load());
             let handle = |text: String| svg::Handle::from_memory(text.into_bytes());
-            *c = Some((now, handle(store_svg(&p)), handle(terminal_svg(&p))));
+            *c = Some((now, [handle(store_svg(&p)), handle(terminal_svg(&p)), handle(sys_monitor_svg(&p))]));
         }
-        c.as_ref().map(|(_, s, t)| if store { s.clone() } else { t.clone() })
+        c.as_ref().map(|(_, h)| h[i].clone())
     })
+}
+
+/// The System Monitor icon's SVG, styled like the Terminal: the pulse line
+/// in the accent, the base line a darker tint.
+pub fn sys_monitor_svg(p: &Palette) -> String {
+    let a = p.accent;
+    let shade = |k: f32| Palette::hex_of(Color { r: a.r * k, g: a.g * k, b: a.b * k, a: 1.0 });
+    // Keep in step with assets/advina-sys-monitor.svg.
+    include_str!("../../assets/advina-sys-monitor.svg")
+        .replace("#8A6A55", &shade(0.6))
+        .replace("#C08C70", &shade(0.8))
+        .replace("#E9B896", &Palette::hex_of(a))
+        .replace("#24252F", &Palette::hex_of(p.s0))
 }
 
 /// The Terminal icon's SVG: the prompt in the accent, its frame a darker
@@ -391,6 +406,9 @@ mod logo_tests {
         assert!(term.contains(&crate::theme::Palette::hex_of(p.accent)) && !term.contains("#E9B896"));
         std::fs::write(std::env::temp_dir().join("advina-store-test.svg"), store).unwrap();
         std::fs::write(std::env::temp_dir().join("advina-terminal-test.svg"), term).unwrap();
+        let mon = super::sys_monitor_svg(&p);
+        assert!(!mon.contains("#E9B896") && !mon.contains("#24252F"));
+        std::fs::write(std::env::temp_dir().join("advina-sys-monitor-test.svg"), mon).unwrap();
     }
 
     #[test]

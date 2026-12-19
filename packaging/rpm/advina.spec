@@ -84,6 +84,8 @@ mkdir -p %{buildroot}%{_datadir}/fonts/advina
 %{_datadir}/icons/hicolor/scalable/apps/advina.svg
 %{_datadir}/icons/hicolor/scalable/apps/advina-store.svg
 %{_datadir}/icons/hicolor/scalable/apps/advina-terminal.svg
+%{_datadir}/icons/hicolor/scalable/apps/advina-sys-monitor.svg
+%{_datadir}/applications/advina-sys-monitor.desktop
 %{_datadir}/applications/advina-settings.desktop
 %{_datadir}/applications/advina-store.desktop
 %{_datadir}/applications/advina-files.desktop

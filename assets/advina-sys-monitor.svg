@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 736 736" width="128" height="128">
+  <!-- The System Monitor: a pulse line on a rounded screen, like the Terminal. -->
+  <rect width="736" height="736" rx="168" fill="#8A6A55"/>
+  <rect x="34" y="34" width="668" height="668" rx="140" fill="#24252F"/>
+  <path d="M140 560H596" stroke="#C08C70" stroke-width="18" stroke-linecap="round" opacity="0.7"/>
+  <path d="M140 390H250L310 250L410 510L470 360H596" fill="none" stroke="#E9B896" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

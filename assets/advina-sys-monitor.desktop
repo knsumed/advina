@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=System Monitor
+Comment=See what the computer is doing and end stuck apps
+Exec=advina sys-monitor
+Icon=advina-sys-monitor
+Categories=System;Monitor;
+Keywords=sys-monitor;task;manager;process;cpu;memory;ram;kill;
+OnlyShowIn=advina;
