@@ -265,25 +265,126 @@ use_advina_login() {
     fi
 }
 
-# NVIDIA's own driver needs kernel modesetting for any Wayland desktop.
+# NVIDIA's own driver needs kernel modesetting for any Wayland desktop,
+# its Vulkan/EGL user parts for games, and a module for every installed
+# kernel (linux, linux-zen, linux-lts, linux-cachyos...) or booting another
+# kernel leaves the desktop without a GPU.
 check_nvidia() {
-    [ -r /sys/module/nvidia/version ] || return 0
-    local version modeset
-    version="$(cat /sys/module/nvidia/version)"
+    has_nvidia || return 0
+    local version="unknown" modeset
+    [ -r /sys/module/nvidia/version ] && version="$(cat /sys/module/nvidia/version)"
     modeset="$(cat /sys/module/nvidia_drm/parameters/modeset 2>/dev/null || echo N)"
     step "NVIDIA driver $version"
-    if [ "${version%%.*}" -lt 495 ] 2>/dev/null; then
-        echo "  This driver is too old for Wayland: install version 535 or newer."
+    if [ "${version%%.*}" -lt 555 ] 2>/dev/null; then
+        echo "  This driver is old: Vulkan games under Wayland need 555 or newer."
     fi
-    if [ "$modeset" != "Y" ]; then
+    nvidia_userspace "$(detect_distro)"
+    nvidia_kernels "$(detect_distro)"
+    for s in nvidia-suspend nvidia-resume nvidia-hibernate; do
+        systemctl list-unit-files "$s.service" >/dev/null 2>&1 &&
+            $SUDO systemctl enable "$s.service" >/dev/null 2>&1 || true
+    done
+    nvidia_flatpak
+    if [ ! -r /sys/module/nvidia/version ]; then
+        echo "  The NVIDIA driver is not loaded: restart once it is installed."
+    elif [ "$modeset" != "Y" ]; then
         echo "  Modesetting is off. Add  nvidia-drm.modeset=1  to the kernel parameters"
         echo "  (GRUB: GRUB_CMDLINE_LINUX in /etc/default/grub, then update-grub or"
         echo "  grub2-mkconfig -o /boot/grub2/grub.cfg; Limine: KERNEL_CMDLINE in"
         echo "  /etc/default/limine; systemd-boot: LINUX_OPTIONS in /etc/sdboot-manage.conf)"
         echo "  and restart."
     else
-        echo "  Modesetting is on: OK."
+        echo "  Modesetting: OK."
     fi
+}
+
+has_nvidia() {
+    [ -r /sys/module/nvidia/version ] && return 0
+    command -v lspci >/dev/null && lspci -d 10de: 2>/dev/null | grep -iE 'vga|3d|display' >/dev/null
+}
+
+# Vulkan and EGL for Wayland, 64 and 32 bit (Steam, Wine and Proton use 32).
+nvidia_userspace() {
+    case "$1" in
+        arch)
+            local p
+            for p in nvidia-utils egl-wayland vulkan-icd-loader; do
+                pacman -Q "$p" >/dev/null 2>&1 ||
+                    $SUDO pacman -S --needed --noconfirm "$p" >/dev/null 2>&1 || warn "could not install $p"
+            done
+            if grep -q '^\[multilib\]' /etc/pacman.conf 2>/dev/null; then
+                for p in lib32-nvidia-utils lib32-vulkan-icd-loader; do
+                    pacman -Q "$p" >/dev/null 2>&1 ||
+                        $SUDO pacman -S --needed --noconfirm "$p" >/dev/null 2>&1 || warn "could not install $p"
+                done
+            fi
+            ;;
+    esac
+    if ls /usr/share/vulkan/icd.d/nvidia_icd*.json /etc/vulkan/icd.d/nvidia_icd*.json >/dev/null 2>&1; then
+        echo "  Vulkan: OK."
+    else
+        warn "the NVIDIA Vulkan driver is missing (nvidia_icd.json): games will not start"
+    fi
+}
+
+# Every installed kernel needs the NVIDIA module, built for it.
+nvidia_kernels() {
+    [ "$1" = arch ] || return 0
+    local dkms=0 dir ver pkg missing="" flavor="-open"
+    # Keep the kind the running kernel uses: the open modules do not
+    # drive the older cards (Maxwell, Pascal, Volta).
+    case "$(modinfo -F license nvidia 2>/dev/null)" in
+        NVIDIA) flavor="" ;;
+    esac
+    local d
+    for d in nvidia-dkms nvidia-open-dkms nvidia-beta-dkms nvidia-open-beta-dkms; do
+        pacman -Q "$d" >/dev/null 2>&1 && dkms=1
+    done
+    for dir in /usr/lib/modules/*/; do
+        dir="${dir%/}"
+        ver="${dir##*/}"
+        [ -f "$dir/vmlinuz" ] || continue
+        pkg="$(pacman -Qqo "$dir/vmlinuz" 2>/dev/null)" || continue
+        if find -L "$dir" -name 'nvidia.ko*' -print -quit 2>/dev/null | grep -q .; then
+            echo "  $pkg ($ver): NVIDIA module OK."
+            continue
+        fi
+        if [ "$dkms" = 1 ]; then
+            # dkms builds the module on its own once the headers are there.
+            if $SUDO pacman -S --needed --noconfirm "$pkg-headers" >/dev/null 2>&1; then
+                command -v dkms >/dev/null && $SUDO dkms autoinstall -k "$ver" >/dev/null 2>&1 || true
+                echo "  $pkg ($ver): NVIDIA module built with dkms."
+            else
+                missing="$missing $pkg"
+            fi
+            continue
+        fi
+        # A prebuilt module made for this kernel (linux-zen-nvidia-open,
+        # linux-cachyos-lts-nvidia...), else dkms.
+        local found="$pkg-nvidia$flavor"
+        if pacman -Si "$found" >/dev/null 2>&1 &&
+            $SUDO pacman -S --needed --noconfirm "$found" >/dev/null 2>&1; then
+            echo "  $pkg ($ver): installed $found."
+        elif $SUDO pacman -S --needed --noconfirm "$pkg-headers" "nvidia$flavor-dkms" >/dev/null 2>&1; then
+            echo "  $pkg ($ver): NVIDIA module built with dkms."
+            dkms=1
+        else
+            missing="$missing $pkg"
+        fi
+    done
+    [ -z "$missing" ] ||
+        warn "no NVIDIA module for:$missing (that kernel will start without the GPU)"
+}
+
+# Flatpak apps (Sober, Steam, Bottles...) bring their own copy of the NVIDIA
+# driver, which must be the same version as the system one or Vulkan fails
+# (VK_ERROR_UNKNOWN, "vkGetPhysicalDeviceSurface... failed").
+nvidia_flatpak() {
+    command -v flatpak >/dev/null || return 0
+    [ -n "$(flatpak list --app --columns=application 2>/dev/null)" ] || return 0
+    echo "  Updating Flatpak apps and their NVIDIA driver copy..."
+    flatpak update --user -y --noninteractive >/dev/null 2>&1 || true
+    $SUDO flatpak update -y --noninteractive >/dev/null 2>&1 || true
 }
 
 main "$@"
