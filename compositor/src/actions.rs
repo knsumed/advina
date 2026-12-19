@@ -72,6 +72,7 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
         keysyms::KEY_space => sh("advina search"),
         keysyms::KEY_q | keysyms::KEY_Q => Action::Close,
         keysyms::KEY_h | keysyms::KEY_H => sh("advina settings"),
+        keysyms::KEY_w | keysyms::KEY_W => sh("advina wallpapers"),
         keysyms::KEY_Return => sh("${TERMINAL:-foot}"),
         keysyms::KEY_e | keysyms::KEY_E if mods.shift => Action::Quit,
         keysyms::KEY_f | keysyms::KEY_F if mods.shift => Action::ToggleFullscreen,

@@ -88,6 +88,7 @@ Les dépôts sont construits par `.github/workflows/release.yml` à chaque tag
 | Super+M | Réduire |
 | Super+glisser (gauche / droit) | Déplacer / redimensionner |
 | Super+H | Réglages |
+| Super+W / clic droit sur le bureau → Change wallpaper | Sélecteur de fond d'écran |
 | Super+Return | Terminal |
 | Super+L | Verrouiller |
 | Super+Shift+E | Quitter la session |

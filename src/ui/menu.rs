@@ -68,7 +68,7 @@ fn menu<'a>(p: Palette) -> Element<'a, Msg> {
     container(
         column![
             item(TERMINAL, "Terminal", Msg::Terminal),
-            item(PICTURE, "Wallpaper", Msg::Wallpaper),
+            item(PICTURE, "Change wallpaper", Msg::Wallpaper),
             item(super::icon::SETTINGS, "Settings", Msg::Settings),
         ]
         .spacing(2),
