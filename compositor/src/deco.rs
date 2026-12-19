@@ -495,11 +495,49 @@ pub fn frame_buffers(window: &Window, w: i32, h: i32, focused: bool, theme: &The
 /// When the window appeared, for the fade-in.
 pub struct OpenedAt(pub std::time::Instant);
 
-/// Opacity during the opening animation (0 → 1 in 220 ms, eased).
-pub fn open_alpha(window: &Window) -> f32 {
-    let at = window.user_data().get_or_insert(|| OpenedAt(std::time::Instant::now())).0;
-    let t = (at.elapsed().as_secs_f32() / 0.22).clamp(0.0, 1.0);
-    1.0 - (1.0 - t).powi(3)
+/// Set when advina asks the window to close, for the fade-out.
+#[derive(Default)]
+pub struct ClosingAt(pub std::cell::Cell<Option<std::time::Instant>>);
+
+pub const OPEN_ANIM: f32 = 0.24;
+pub const CLOSE_ANIM: f32 = 0.16;
+
+/// Start the closing animation. False if it is already running.
+pub fn start_closing(window: &Window) -> bool {
+    let c = window.user_data().get_or_insert(ClosingAt::default);
+    if c.0.get().is_some_and(|at| at.elapsed().as_secs_f32() < 1.2) {
+        return false;
+    }
+    c.0.set(Some(std::time::Instant::now()));
+    true
+}
+
+/// Opacity and size (1.0 = normal) of a window right now. Opening: fades in
+/// while growing from 95 %. Closing: fades out while shrinking to 95 %, then
+/// stays hidden until the app is gone (or shows again after a second if
+/// the app decided not to close, e.g. to ask about unsaved work).
+pub fn window_anim(window: &Window) -> (f32, f64) {
+    let ud = window.user_data();
+    if let Some(c) = ud.get::<ClosingAt>() {
+        if let Some(at) = c.0.get() {
+            let s = at.elapsed().as_secs_f32();
+            if s < 1.2 {
+                let t = (s / CLOSE_ANIM).clamp(0.0, 1.0);
+                let e = t * t;
+                return (1.0 - e, 1.0 - 0.05 * e as f64);
+            }
+            c.0.set(None);
+        }
+    }
+    let at = ud.get_or_insert(|| OpenedAt(std::time::Instant::now())).0;
+    let t = (at.elapsed().as_secs_f32() / OPEN_ANIM).clamp(0.0, 1.0);
+    let e = 1.0 - (1.0 - t).powi(3);
+    (e, 0.95 + 0.05 * e as f64)
+}
+
+/// True while the window is (or is about to be) hidden by a close.
+pub fn is_closing(window: &Window) -> bool {
+    window.user_data().get::<ClosingAt>().and_then(|c| c.0.get()).is_some_and(|at| at.elapsed().as_secs_f32() < 1.2)
 }
 
 #[cfg(test)]

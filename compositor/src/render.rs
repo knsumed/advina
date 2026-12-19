@@ -163,8 +163,12 @@ where
     let mut animating = false;
     for w in wm.space.elements().rev().filter(|_| show_windows) {
         let Some(loc) = wm.space.element_location(w) else { continue };
-        let alpha = if wm.theme.animations { deco::open_alpha(w) } else { 1.0 };
-        animating |= alpha < 1.0;
+        let (alpha, zoom) = if wm.theme.animations { deco::window_anim(w) } else { (1.0, 1.0) };
+        animating |= alpha < 1.0 || deco::is_closing(w);
+        if alpha <= 0.001 {
+            continue;
+        }
+        let zoomed = (zoom - 1.0).abs() > 0.0005;
         let is_focused = focused.as_ref() == Some(w);
         let size = w.geometry().size;
         let plain = is_fullscreen(w) || is_maximized(w);
@@ -172,6 +176,9 @@ where
         // The whole window rectangle, title bar included.
         let rect_loc = loc - Point::from((0, title));
         let (rw, rh) = (size.w, size.h + title);
+        // Opening and closing grow/shrink around the window's middle.
+        let center = to_phys(rect_loc + Point::from((rw / 2, rh / 2)));
+        let mem = |e: MemoryRenderBufferRenderElement<R>| if zoomed { WmElement::ZoomedMem(RescaleRenderElement::from_element(e, center, zoom)) } else { WmElement::Memory(e) };
         let mut frame_and_shadow = None;
         if !plain && rw > 0 && rh > 0 {
             frame_and_shadow = Some(deco::frame_buffers(w, rw, rh, is_focused, &wm.theme));
@@ -181,16 +188,17 @@ where
             let b = if is_focused { deco::BORDER_ACTIVE } else { deco::BORDER_IDLE };
             let pos = to_phys(rect_loc - Point::from((b, b))).to_f64();
             if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, pos, frame, Some(alpha), None, None, Kind::Unspecified) {
-                out.push(WmElement::Memory(e));
+                out.push(mem(e));
             }
         }
         let render_loc = to_phys(loc - w.geometry().loc);
-        out.extend(AsRenderElements::<R>::render_elements::<WmElement<R>>(w, renderer, render_loc, scale, alpha));
+        let surfaces = AsRenderElements::<R>::render_elements::<WaylandSurfaceRenderElement<R>>(w, renderer, render_loc, scale, alpha);
+        out.extend(surfaces.into_iter().map(|e| if zoomed { WmElement::Scaled(RescaleRenderElement::from_element(e, center, zoom)) } else { WmElement::Surface(e) }));
         let hover = wm.hover.as_ref().filter(|(hw, _)| hw == w).map(|(_, b)| *b);
         if let Some(buffer) = deco::titlebar_buffer(w, is_focused, hover, &wm.theme, wm.font.as_ref()) {
             let pos = to_phys(deco::titlebar_rect(loc, size.w).loc).to_f64();
             if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, pos, &buffer, Some(alpha), None, None, Kind::Unspecified) {
-                out.push(WmElement::Memory(e));
+                out.push(mem(e));
             }
         }
         // Frosted glass: the blurred wallpaper right behind the window.
@@ -200,7 +208,7 @@ where
                 let src = smithay::utils::Rectangle::<f64, smithay::utils::Logical>::new((rel.x as f64, rel.y as f64).into(), (rw as f64, rh as f64).into());
                 let pos = to_phys(rect_loc).to_f64();
                 if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, pos, &frosted, Some(alpha), Some(src), Some((rw, rh).into()), Kind::Unspecified) {
-                    out.push(WmElement::Memory(e));
+                    out.push(mem(e));
                 }
             }
         }
@@ -208,7 +216,7 @@ where
             let s = deco::SHADOW;
             let pos = to_phys(rect_loc - Point::from((s, s - 8))).to_f64();
             if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, pos, shadow, Some(alpha), None, None, Kind::Unspecified) {
-                out.push(WmElement::Memory(e));
+                out.push(mem(e));
             }
         }
     }

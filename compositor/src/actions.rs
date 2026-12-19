@@ -197,16 +197,36 @@ pub fn spawn(argv: &[String], wayland_display: &std::ffi::OsStr) {
 }
 
 impl Wm {
+    /// Ask a window to close, after a short fade-out when animations are on.
+    pub fn close_window(&mut self, w: smithay::desktop::Window) {
+        fn send(w: &smithay::desktop::Window) {
+            if let Some(t) = w.toplevel() {
+                t.send_close();
+            } else if let Some(x) = w.x11_surface() {
+                let _ = x.close();
+            }
+        }
+        if !self.theme.animations {
+            send(&w);
+            return;
+        }
+        if !crate::deco::start_closing(&w) {
+            return;
+        }
+        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        let delay = std::time::Duration::from_secs_f32(crate::deco::CLOSE_ANIM);
+        let _ = self.loop_handle.insert_source(Timer::from_duration(delay), move |_, _, _| {
+            send(&w);
+            TimeoutAction::Drop
+        });
+    }
+
     pub fn run(&mut self, action: Action) {
         match action {
             Action::Spawn(argv) => spawn(&argv, &self.socket_name),
             Action::Close => {
                 if let Some(w) = self.focused_window() {
-                    if let Some(t) = w.toplevel() {
-                        t.send_close();
-                    } else if let Some(x) = w.x11_surface() {
-                        let _ = x.close();
-                    }
+                    self.close_window(w);
                 }
             }
             Action::Workspace(n) => self.switch_workspace(n),
