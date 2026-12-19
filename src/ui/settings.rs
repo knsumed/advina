@@ -588,7 +588,7 @@ fn keyboard(s: &Settings) -> Element<'_, Msg> {
         ("Super + D", "Show desktop"),
         ("Super + Ctrl + Left · Right", "Previous · next workspace"),
         ("Super + C", "Center window"),
-        ("Super + E", "Home folder"),
+        ("Super + E", "Files"),
         ("Super + W", "Wallpapers"),
         ("Ctrl + Alt + T", "Terminal"),
         ("Super + F", "Maximize"),

@@ -92,7 +92,7 @@ Les dépôts sont construits par `.github/workflows/release.yml` à chaque tag
 | Super+D | Afficher le bureau (encore une fois pour revenir) |
 | Super+C | Centrer la fenêtre |
 | Super+Ctrl+← / → , Super+Page préc./suiv. | Bureau précédent / suivant |
-| Super+E | Dossier personnel |
+| Super+E | Fichiers |
 | Ctrl+Alt+T | Terminal |
 | Ctrl+Alt+Suppr | Menu d'alimentation |
 | Super+F / double-clic sur le titre | Agrandir |
@@ -201,6 +201,37 @@ alertes critiques, entourées de la couleur d'accent. Les 50 dernières sont
 gardées dans le panneau rapide (section « Notifications », avec « Clear » et
 « Do not disturb » qui cache les bulles sans rien perdre).
 
+## Fichiers
+
+`advina files [dossier]` (Super+E, ou « Files » dans la recherche) : le
+gestionnaire de fichiers d'advina. Barre latérale avec les dossiers de
+l'utilisateur (noms localisés lus dans `user-dirs.dirs`), Ordinateur et
+Corbeille, plus la place libre sur le disque. Fil d'Ariane cliquable, recherche
+dans le dossier, vue grille (aperçu des images) ou liste triable (nom, date,
+taille). Clic pour choisir (Ctrl / Maj pour plusieurs), double-clic pour
+ouvrir (les fichiers s'ouvrent avec l'appli par défaut via `xdg-open`), clic
+droit pour le menu : nouveau dossier, copier, couper, coller, renommer,
+copier l'emplacement, terminal ici, fichiers cachés. La corbeille est celle
+de freedesktop.org (partagée avec les autres bureaux) : restaurer, supprimer
+pour de bon, vider. Le dossier se met à jour tout seul quand une autre appli
+le change.
+
+| Raccourci | Action |
+|---|---|
+| Entrée / double-clic | Ouvrir |
+| Suppr | Mettre à la corbeille (Maj+Suppr : supprimer pour de bon) |
+| F2 | Renommer |
+| Ctrl+C / X / V | Copier / couper / coller |
+| Ctrl+A | Tout sélectionner |
+| Ctrl+Maj+N | Nouveau dossier |
+| Ctrl+H | Fichiers cachés |
+| Ctrl+F | Chercher dans le dossier |
+| Ctrl+L | Copier l'emplacement |
+| Ctrl+1 / Ctrl+2 | Grille / liste |
+| Retour arrière, Alt+↑ | Dossier parent |
+| Alt+← / Alt+→ | Précédent / suivant |
+| Flèches, Début, Fin | Se déplacer |
+
 ## Boutique (Flatpak)
 
 `advina store` (ou « Store » dans la recherche) : chercher, installer, mettre
@@ -251,7 +282,7 @@ verrouillage, les Réglages, l'assistant de bienvenue et les apps X11
 (`advina-compositor --nested`).
 
 Pas encore : le mode matériel (`--tty`) est écrit mais **pas encore testé sur
-une vraie machine** ; Fichiers, les widgets. Merci
+une vraie machine** ; les widgets. Merci
 d'ouvrir une issue si quelque chose casse.
 
 ## Développement
@@ -277,5 +308,5 @@ the advina shell (bar, quick panel, search, music, power menu).
 **Install:** `curl -fsSL https://raw.githubusercontent.com/knsumed/advina/main/install.sh | bash`
 (or clone and run `./install.sh`), then log out and pick **advina** at login.
 Shortcuts and settings are in the tables above. The hardware (`--tty`) mode
-has not been tested on real machines yet; the Settings app, Files, Store,
-login screen, wallpaper and widgets exist only in the mockup so far.
+has not been tested on real machines yet; the widgets exist only in the
+mockup so far.

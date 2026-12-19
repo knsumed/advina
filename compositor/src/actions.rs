@@ -133,7 +133,7 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
         keysyms::KEY_Down | keysyms::KEY_KP_Down => Action::RestoreOrMinimize,
         keysyms::KEY_d | keysyms::KEY_D => Action::ShowDesktop,
         keysyms::KEY_c | keysyms::KEY_C => Action::Center,
-        keysyms::KEY_e | keysyms::KEY_E if !mods.shift => sh("xdg-open \"$HOME\""),
+        keysyms::KEY_e | keysyms::KEY_E if !mods.shift => sh("advina files"),
         keysyms::KEY_q | keysyms::KEY_Q => Action::Close,
         keysyms::KEY_h | keysyms::KEY_H => sh("advina settings"),
         keysyms::KEY_w | keysyms::KEY_W => sh("advina wallpapers"),

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Comment=Browse, copy, move and trash your files
+Exec=advina files %U
+Icon=advina
+Categories=System;FileManager;Utility;
+Keywords=folder;explorer;manager;documents;trash;fichiers;
+MimeType=inode/directory;
+StartupWMClass=advina-files

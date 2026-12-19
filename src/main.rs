@@ -11,11 +11,13 @@
 //!   advina settings the Settings app
 //!   advina greeter  the login screen (run by greetd)
 //!   advina store    the Store (Flatpak apps from Flathub)
+//!   advina files [folder]  the Files app
 //!   advina welcome  first-start setup (--first-run: only until finished once)
 //!   advina settings-file open config.toml in an editor
 
 mod apps;
 mod displays;
+mod files;
 mod flatpak;
 mod greetd;
 mod notify;
@@ -25,7 +27,7 @@ mod theme;
 mod ui;
 
 fn usage() {
-    eprintln!("usage: advina <bar|panel|search|music|power|wallpapers|menu|settings|store|welcome|lock|greeter>");
+    eprintln!("usage: advina <bar|panel|search|music|power|wallpapers|menu|settings|store|files|welcome|lock|greeter>");
 }
 
 fn main() {
@@ -72,6 +74,14 @@ fn main() {
         "greeter" => {
             if let Err(e) = ui::greeter::run() {
                 eprintln!("advina greeter: {e}");
+                std::process::exit(1);
+            }
+            Ok(())
+        }
+        "files" => {
+            // Several Files windows may be open at once.
+            if let Err(e) = ui::files::run(std::env::args().nth(2)) {
+                eprintln!("advina files: {e}");
                 std::process::exit(1);
             }
             Ok(())

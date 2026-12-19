@@ -2,6 +2,7 @@
 //! widget styles.
 
 pub mod bar;
+pub mod files;
 pub mod greeter;
 pub mod lock;
 pub mod menu;
