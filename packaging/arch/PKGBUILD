@@ -10,6 +10,7 @@ depends=('wayland' 'libxkbcommon' 'libglvnd' 'mesa' 'libinput' 'seatd' 'libdrm' 
 backup=('etc/pam.d/advina-lock')
 makedepends=('cargo' 'git' 'make' 'curl')
 optdepends=(
+  'flatpak: the Store'
   'xorg-xwayland: X11 apps (older apps and games)'
   'pipewire: sound'
   'wireplumber: sound (wpctl)'

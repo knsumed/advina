@@ -55,6 +55,10 @@ fn data_dirs() -> Vec<PathBuf> {
     } else if let Some(h) = std::env::var_os("HOME") {
         v.push(PathBuf::from(h).join(".local/share"));
     }
+    // Apps installed from the Store (Flatpak, for this user).
+    if let Some(h) = std::env::var_os("HOME") {
+        v.push(PathBuf::from(h).join(".local/share/flatpak/exports/share"));
+    }
     let sys = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
     v.extend(sys.split(':').filter(|s| !s.is_empty()).map(PathBuf::from));
     v.push(PathBuf::from("/var/lib/flatpak/exports/share"));

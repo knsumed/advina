@@ -32,6 +32,7 @@ Requires:       libseat
 Requires:       libdrm
 Requires:       pam
 Recommends:     xorg-x11-server-Xwayland
+Recommends:     flatpak
 Recommends:     pipewire
 Recommends:     wireplumber
 Recommends:     brightnessctl
@@ -76,5 +77,6 @@ mkdir -p %{buildroot}%{_datadir}/fonts/advina
 %{_datadir}/advina/
 %{_datadir}/icons/hicolor/scalable/apps/advina.svg
 %{_datadir}/applications/advina-settings.desktop
+%{_datadir}/applications/advina-store.desktop
 %{_datadir}/fonts/advina/
 %config(noreplace) %{_sysconfdir}/pam.d/advina-lock

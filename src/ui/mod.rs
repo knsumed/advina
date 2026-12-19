@@ -10,6 +10,7 @@ pub mod power;
 pub mod screens;
 pub mod search;
 pub mod settings;
+pub mod store;
 pub mod welcome;
 pub mod wallpapers;
 

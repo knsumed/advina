@@ -9,18 +9,20 @@
 //!   advina wallpapers wallpaper picker
 //!   advina menu X Y  desktop right-click menu
 //!   advina settings the Settings app
+//!   advina store    the Store (Flatpak apps from Flathub)
 //!   advina welcome  first-start setup (--first-run: only until finished once)
 //!   advina settings-file open config.toml in an editor
 
 mod apps;
 mod displays;
+mod flatpak;
 mod pam;
 mod sys;
 mod theme;
 mod ui;
 
 fn usage() {
-    eprintln!("usage: advina <bar|panel|search|music|power|wallpapers|menu|settings|welcome|lock>");
+    eprintln!("usage: advina <bar|panel|search|music|power|wallpapers|menu|settings|store|welcome|lock>");
 }
 
 fn main() {
@@ -53,6 +55,18 @@ fn main() {
             sys::release_instance("settings");
             if let Err(e) = r {
                 eprintln!("advina settings: {e}");
+                std::process::exit(1);
+            }
+            Ok(())
+        }
+        "store" => {
+            if sys::already_running("store") {
+                return;
+            }
+            let r = ui::store::run();
+            sys::release_instance("store");
+            if let Err(e) = r {
+                eprintln!("advina store: {e}");
                 std::process::exit(1);
             }
             Ok(())

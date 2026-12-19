@@ -40,6 +40,7 @@ install:
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/advina/wallpapers assets/wallpapers/*
 	install -Dm644 assets/logo.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina.svg
 	install -Dm644 assets/advina-settings.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-settings.desktop
+	install -Dm644 assets/advina-store.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-store.desktop
 	install -Dm644 $(PAMFILE) $(DESTDIR)$(PAMDIR)/advina-lock
 	install -Dm644 README.md $(DESTDIR)$(PREFIX)/share/doc/advina/README.md
 	install -Dm644 LICENSE $(DESTDIR)$(PREFIX)/share/licenses/advina/LICENSE
@@ -49,7 +50,7 @@ uninstall:
 	# advina-wm is the old name of advina-compositor.
 	rm -f $(DESTDIR)$(PREFIX)/bin/advina $(DESTDIR)$(PREFIX)/bin/advina-compositor $(DESTDIR)$(PREFIX)/bin/advina-wm $(DESTDIR)$(PREFIX)/bin/advina-session
 	rm -f $(DESTDIR)$(SESSIONDIR)/advina.desktop $(DESTDIR)$(PAMDIR)/advina-lock
-	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina.svg $(DESTDIR)$(PREFIX)/share/applications/advina-settings.desktop
+	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina.svg $(DESTDIR)$(PREFIX)/share/applications/advina-settings.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-store.desktop
 	rm -rf $(DESTDIR)$(PREFIX)/share/advina $(DESTDIR)$(PREFIX)/share/doc/advina
 	rm -rf $(DESTDIR)$(PREFIX)/share/licenses/advina $(DESTDIR)$(PREFIX)/share/fonts/advina
 

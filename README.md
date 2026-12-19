@@ -154,6 +154,14 @@ ext-session-lock : si l'écran de verrouillage plante, advina-compositor garde l
 session verrouillée (écran vide) ; depuis une console (Ctrl+Alt+F2),
 `WAYLAND_DISPLAY=wayland-1 advina lock` le fait revenir.
 
+## Boutique (Flatpak)
+
+`advina store` (ou « Store » dans la recherche) : chercher, installer, mettre
+à jour et supprimer des applis de Flathub, avec le style advina. Les applis
+s'installent pour ton compte (pas de mot de passe) et apparaissent tout de
+suite dans la recherche. Il faut le paquet `flatpak` ; si Flathub n'est pas
+encore ajouté, la Boutique propose de le faire en un clic.
+
 ## Apps X11 (XWayland)
 
 advina est un bureau Wayland. Les vieilles applications et les jeux qui ne
@@ -197,7 +205,7 @@ verrouillage, les Réglages, l'assistant de bienvenue et les apps X11
 
 Pas encore : le mode matériel (`--tty`) est écrit mais **pas encore testé sur
 une vraie machine** ; l'aperçu Super+A, la capture d'écran,
-Fichiers, la Boutique, l'écran de connexion, les widgets. Merci
+Fichiers, l'écran de connexion, les widgets. Merci
 d'ouvrir une issue si quelque chose casse.
 
 ## Développement

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Store
+Comment=Find, install and update apps from Flathub
+Exec=advina store
+Icon=advina
+Categories=System;PackageManager;
+Keywords=flatpak;flathub;apps;install;software;
+OnlyShowIn=advina;
