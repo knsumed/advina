@@ -334,6 +334,15 @@ check_nvidia() {
     fi
 }
 
+# An NVIDIA GPU next to another one (most gaming laptops).
+is_hybrid() {
+    command -v lspci >/dev/null || return 1
+    local all nv
+    all="$(lspci 2>/dev/null | grep -ciE 'vga compatible|3d controller|display controller')"
+    nv="$(lspci -d 10de: 2>/dev/null | grep -ciE 'vga compatible|3d controller|display controller')"
+    [ "${nv:-0}" -ge 1 ] && [ "${all:-0}" -gt "${nv:-0}" ]
+}
+
 has_nvidia() {
     [ -r /sys/module/nvidia/version ] && return 0
     command -v lspci >/dev/null && lspci -d 10de: 2>/dev/null | grep -iE 'vga|3d|display' >/dev/null
@@ -425,8 +434,15 @@ nvidia_flatpak() {
     # told to use NVIDIA's (vinegarhq/sober#1332).
     if flatpak info org.vinegarhq.Sober >/dev/null 2>&1 || flatpak info --user org.vinegarhq.Sober >/dev/null 2>&1; then
         flatpak override --user --env=__NV_PRIME_RENDER_OFFLOAD=1 --env=__GLX_VENDOR_LIBRARY_NAME=nvidia \
+            --env=__VK_LAYER_NV_optimus=NVIDIA_only \
             --env=VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json org.vinegarhq.Sober 2>/dev/null &&
             echo "  Sober: set to use the NVIDIA driver."
+        # Laptops with two GPUs (the screen on the built-in one): NVIDIA's
+        # Vulkan can show through X11 (XWayland) there, so Sober goes that way.
+        if is_hybrid; then
+            flatpak override --user --nosocket=wayland --socket=x11 org.vinegarhq.Sober 2>/dev/null &&
+                echo "  Sober: two GPUs, so it runs through XWayland."
+        fi
     fi
 }
 
