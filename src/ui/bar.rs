@@ -33,6 +33,7 @@ enum Msg {
     Open(&'static str),
     Workspace(u8),
     StopRecording,
+    Update,
 }
 
 impl Bar {
@@ -79,6 +80,7 @@ fn update(b: &mut Bar, m: Msg) -> Task<Msg> {
             }
         }
         Msg::Open(name) => sys::open_popup(name),
+        Msg::Update => sys::spawn(&sys::self_exe(), &["update"]),
         Msg::StopRecording => {
             b.rec = None;
             sys::spawn(&sys::self_exe(), &["record"]);
@@ -128,6 +130,8 @@ fn view(b: &Bar) -> Element<'_, Msg> {
                 container(dots).padding(if vertical { [10, 11] } else { [11, 10] }).style(super::card(p.s1, 15.0)).into()
             }
             "music" => round(icon(super::icon::MUSIC, p.text, 16.0).into(), Msg::Open("music")),
+            // Updates the system in a terminal.
+            "updates" => round(icon(super::icon::UPDATE, p.text, 16.0).into(), Msg::Update),
             "status" => {
                 let battery = b.battery.map(|pct| {
                     let mut r = row![icon(super::icon::BATTERY, p.text, 18.0)].spacing(4).align_y(Alignment::Center);

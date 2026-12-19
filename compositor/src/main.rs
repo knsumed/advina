@@ -16,6 +16,7 @@ mod input;
 mod displays;
 mod dock;
 mod ipc;
+mod lamp;
 mod lock;
 mod overlay;
 mod overview;

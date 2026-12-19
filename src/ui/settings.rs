@@ -1781,6 +1781,29 @@ fn misc_page(s: &Settings) -> Element<'_, Msg> {
     rows.push(line(p, "Performance power mode", Some("Back to the previous mode afterwards".into()), switch(p, c.game_performance, game("game_performance"))));
     page = page.push(group(p, "Game mode", rows));
 
+    // Minimizing.
+    let mut rows = vec![line(
+        p,
+        "Minimize animation",
+        Some("Magic Lamp pours the window into the dock, or the bottom of the screen".into()),
+        segmented(p, &[("lamp", "Magic Lamp"), ("fade", "Fade"), ("none", "None")], &c.minimize_animation, |v| Msg::Set("minimize_animation", Val::Str(v.into()))),
+    )];
+    if c.minimize_animation != "none" {
+        let speed = c.minimize_speed.clamp(1, 10);
+        let label = match speed {
+            1..=2 => "Slow",
+            3..=4 => "Relaxed",
+            5..=6 => "Normal",
+            7..=8 => "Fast",
+            _ => "Very fast",
+        };
+        rows.push(line(p, "Speed", Some(label.into()), bar_slider(p, 1..=10u8, speed, |v| Msg::Set("minimize_speed", Val::Int(v as i64))).into()));
+    }
+    if !c.animations {
+        rows.push(text("Animations are off (Appearance), so windows minimize at once.").size(12).color(p.muted).into());
+    }
+    page = page.push(group(p, "Windows", rows));
+
     // Default apps.
     let mut rows: Vec<Element<Msg>> = Vec::new();
     let terminal_name = |t: &str| if t.is_empty() { "advina Terminal".to_string() } else { t.to_string() };

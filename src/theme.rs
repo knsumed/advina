@@ -95,6 +95,10 @@ pub struct Config {
     pub game_no_animations: bool,
     pub game_pause_widgets: bool,
     pub game_performance: bool,
+    /// How a minimized window goes away: "lamp" (Magic Lamp), "fade" or "none".
+    pub minimize_animation: String,
+    /// Speed of that animation, 1 (slow) to 10 (fast).
+    pub minimize_speed: u8,
     /// Terminal for apps that need one ("" = Advine).
     pub terminal: String,
 }
@@ -151,6 +155,8 @@ impl Default for Config {
             game_no_animations: true,
             game_pause_widgets: true,
             game_performance: true,
+            minimize_animation: "lamp".into(),
+            minimize_speed: 5,
             terminal: String::new(),
         }
     }
@@ -265,9 +271,9 @@ impl Config {
 }
 
 /// Everything the bar can show.
-pub const BAR_ITEMS: [&str; 5] = ["apps", "workspaces", "music", "status", "power"];
+pub const BAR_ITEMS: [&str; 6] = ["apps", "workspaces", "music", "updates", "status", "power"];
 pub const BAR_START: [&str; 2] = ["apps", "workspaces"];
-pub const BAR_END: [&str; 3] = ["music", "status", "power"];
+pub const BAR_END: [&str; 4] = ["music", "updates", "status", "power"];
 
 /// Name of a bar item, for Settings.
 pub fn bar_item_label(id: &str) -> &'static str {
@@ -276,6 +282,7 @@ pub fn bar_item_label(id: &str) -> &'static str {
         "workspaces" => "Workspaces",
         "music" => "Music",
         "status" => "Status and clock",
+        "updates" => "Updates",
         _ => "Power",
     }
 }
@@ -454,7 +461,7 @@ mod tests {
         let c: Config = toml::from_str("bar_start = [\"power\", \"apps\", \"apps\", \"nope\"]\nbar_end = [\"status\"]").unwrap();
         let (start, end) = c.bar_layout();
         assert_eq!(start, vec!["power", "apps", "workspaces"]);
-        assert_eq!(end, vec!["status", "music"]);
+        assert_eq!(end, vec!["status", "music", "updates"]);
     }
 
     #[test]

@@ -367,7 +367,7 @@ impl Wm {
     /// Put a window away, after a short fade-out when animations are on.
     pub fn minimize_window(&mut self, w: Window) {
         let ws = self.workspace;
-        if !self.theme.animations {
+        if !self.theme.animations || self.theme.minimize_animation == "none" {
             let loc = self.space.element_location(&w).unwrap_or_default();
             self.space.unmap_elem(&w);
             self.minimized.push((w, loc, ws));
@@ -377,7 +377,7 @@ impl Wm {
             return;
         }
         use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-        let delay = std::time::Duration::from_secs_f32(crate::deco::MINIMIZE_ANIM);
+        let delay = std::time::Duration::from_secs_f32(self.theme.minimize_secs);
         let _ = self.loop_handle.insert_source(Timer::from_duration(delay), move |_, _, data| {
             let wm = &mut data.state;
             // Still on screen and not brought back meanwhile.

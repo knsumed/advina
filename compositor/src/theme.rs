@@ -28,6 +28,8 @@ struct Config {
     game_quiet: bool,
     game_no_animations: bool,
     game_performance: bool,
+    minimize_animation: String,
+    minimize_speed: u8,
 }
 
 impl Default for Config {
@@ -56,6 +58,8 @@ impl Default for Config {
             game_quiet: true,
             game_no_animations: true,
             game_performance: true,
+            minimize_animation: "lamp".into(),
+            minimize_speed: 5,
         }
     }
 }
@@ -111,6 +115,15 @@ pub struct Theme {
     pub game_quiet: bool,
     pub game_no_animations: bool,
     pub game_performance: bool,
+    /// How a window goes away when minimized: "lamp" (Magic Lamp), "fade" or "none".
+    pub minimize_animation: String,
+    /// Length of that animation in seconds (from the speed setting, 1–10).
+    pub minimize_secs: f32,
+}
+
+/// Seconds for a minimize speed of 1 (slow) to 10 (fast).
+pub fn minimize_secs(speed: u8) -> f32 {
+    1.2 * 0.8f32.powi(speed.clamp(1, 10) as i32 - 1)
 }
 
 fn hex(s: &str) -> Rgba {
@@ -213,6 +226,11 @@ impl Theme {
             game_quiet: cfg.game_quiet,
             game_no_animations: cfg.game_no_animations,
             game_performance: cfg.game_performance,
+            minimize_animation: match cfg.minimize_animation.as_str() {
+                "fade" | "none" => cfg.minimize_animation,
+                _ => "lamp".into(),
+            },
+            minimize_secs: minimize_secs(cfg.minimize_speed),
         }
     }
 

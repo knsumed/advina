@@ -516,13 +516,15 @@ pub fn start_closing(window: &Window) -> bool {
 #[derive(Default)]
 pub struct MinimizeAnim(pub std::cell::Cell<Option<(std::time::Instant, bool)>>);
 
-pub const MINIMIZE_ANIM: f32 = 0.2;
+/// How long a minimized window may stay on screen going away (the
+/// slowest Magic Lamp, with room to spare).
+const MINIMIZE_MAX: f32 = 2.0;
 /// How far (logical px) a minimized window drops while it goes away.
 const MINIMIZE_DROP: f32 = 48.0;
 
 pub fn start_minimizing(window: &Window) -> bool {
     let m = window.user_data().get_or_insert(MinimizeAnim::default);
-    if m.0.get().is_some_and(|(at, away)| away && at.elapsed().as_secs_f32() < 1.0) {
+    if m.0.get().is_some_and(|(at, away)| away && at.elapsed().as_secs_f32() < MINIMIZE_MAX) {
         return false;
     }
     m.0.set(Some((std::time::Instant::now(), true)));
@@ -542,7 +544,24 @@ pub fn end_minimizing(window: &Window) {
 
 /// True while a minimized window is still on screen, fading out.
 pub fn is_minimizing(window: &Window) -> bool {
-    window.user_data().get::<MinimizeAnim>().and_then(|m| m.0.get()).is_some_and(|(at, away)| away && at.elapsed().as_secs_f32() < 1.0)
+    window.user_data().get::<MinimizeAnim>().and_then(|m| m.0.get()).is_some_and(|(at, away)| away && at.elapsed().as_secs_f32() < MINIMIZE_MAX)
+}
+
+/// Magic Lamp: how far into the lamp the window is (0: as it is, 1: gone),
+/// while it is going away or coming back; `None` otherwise.
+pub fn lamp_progress(window: &Window, secs: f32) -> Option<f64> {
+    let m = window.user_data().get::<MinimizeAnim>()?;
+    let (at, away) = m.0.get()?;
+    let s = at.elapsed().as_secs_f32();
+    let t = (s / secs.max(0.05)).clamp(0.0, 1.0) as f64;
+    if away {
+        return (s < MINIMIZE_MAX).then_some(t);
+    }
+    if t < 1.0 {
+        return Some(1.0 - t);
+    }
+    m.0.set(None);
+    None
 }
 
 /// Going away (closing or minimizing): not focusable or clickable.
@@ -556,7 +575,7 @@ pub fn is_hiding(window: &Window) -> bool {
 /// again after a second if the app decided not to close, e.g. to ask about
 /// unsaved work). Minimizing: fades out, shrinks to 90 % and drops a little;
 /// bringing it back does the opposite.
-pub fn window_anim(window: &Window) -> (f32, f64, i32) {
+pub fn window_anim(window: &Window, theme: &crate::theme::Theme) -> (f32, f64, i32) {
     let ud = window.user_data();
     if let Some(c) = ud.get::<ClosingAt>() {
         if let Some(at) = c.0.get() {
@@ -570,18 +589,24 @@ pub fn window_anim(window: &Window) -> (f32, f64, i32) {
         }
     }
     if let Some(m) = ud.get::<MinimizeAnim>() {
-        if let Some((at, away)) = m.0.get() {
-            let s = at.elapsed().as_secs_f32();
-            let t = (s / MINIMIZE_ANIM).clamp(0.0, 1.0);
-            if away && s < 1.0 {
-                let e = t * t * (3.0 - 2.0 * t);
-                return (1.0 - e, 1.0 - 0.1 * e as f64, (MINIMIZE_DROP * e) as i32);
+        match (m.0.get(), theme.minimize_animation.as_str()) {
+            (Some((at, away)), "fade") => {
+                let s = at.elapsed().as_secs_f32();
+                let t = (s / theme.minimize_secs).clamp(0.0, 1.0);
+                if away && s < MINIMIZE_MAX {
+                    let e = t * t * (3.0 - 2.0 * t);
+                    return (1.0 - e, 1.0 - 0.1 * e as f64, (MINIMIZE_DROP * e) as i32);
+                }
+                if !away && t < 1.0 {
+                    let e = 1.0 - (1.0 - t).powi(3);
+                    return (e, 0.9 + 0.1 * e as f64, (MINIMIZE_DROP * (1.0 - e)) as i32);
+                }
+                m.0.set(None);
             }
-            if !away && t < 1.0 {
-                let e = 1.0 - (1.0 - t).powi(3);
-                return (e, 0.9 + 0.1 * e as f64, (MINIMIZE_DROP * (1.0 - e)) as i32);
-            }
-            m.0.set(None);
+            // Magic Lamp is drawn by render.rs.
+            (Some(_), "lamp") => return (1.0, 1.0, 0),
+            (Some(_), _) => m.0.set(None),
+            (None, _) => {}
         }
     }
     let at = ud.get_or_insert(|| OpenedAt(std::time::Instant::now())).0;
