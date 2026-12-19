@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=Command line in frosted glass, in your desktop colours
+Exec=advina terminal
+Icon=utilities-terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;prompt;command;commandline;cli;console;terminal;
+StartupWMClass=advina-terminal
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=advina terminal

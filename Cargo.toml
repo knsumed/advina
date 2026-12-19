@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 iced = { version = "0.14", features = ["canvas", "svg", "image", "tokio"] }
 iced_layershell = "0.19"
+iced_term = "0.8"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 toml_edit = "0.22"
@@ -29,3 +30,7 @@ zbus = { version = "5", default-features = false, features = ["async-io"] }
 [profile.release]
 lto = "thin"
 strip = true
+
+# iced_term with see-through backgrounds (#RRGGBBAA) for the advina terminal.
+[patch.crates-io]
+iced_term = { path = "vendor/iced_term" }

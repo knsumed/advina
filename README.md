@@ -88,7 +88,7 @@ Dans la session, `Super+Shift+E` quitte advina.
 | Super+F / double-clic sur le titre | Agrandir |
 | Super+Shift+F | Plein écran |
 | Super+M | Réduire |
-| Super+glisser (gauche / droit) | Déplacer / redimensionner |
+| Super+glisser (gauche / droit) | Déplacer / redimensionner (n'importe où dans la fenêtre) |
 | Super+H | Réglages |
 | Super+W / clic droit sur le bureau → Change wallpaper | Sélecteur de fond d'écran |
 | Super+Return | Terminal |
@@ -100,6 +100,9 @@ Les captures sont enregistrées dans `Images/Screenshots` (dossier
 `XDG_PICTURES_DIR`) et copiées dans le presse-papiers (image PNG).
 
 Les chiffres marchent aussi en AZERTY (&, é, ", ').
+
+Pour redimensionner à la souris, attrapez juste à l'extérieur du bord de la
+fenêtre (la flèche apparaît) ; près d'un coin, c'est le coin qui est pris.
 
 ## Premier démarrage et Réglages
 
@@ -222,6 +225,28 @@ le change.
 | Alt+← / Alt+→ | Précédent / suivant |
 | Flèches, Début, Fin | Se déplacer |
 
+## Terminal
+
+`advina terminal` (Super+Return, Ctrl+Alt+T, ou « Terminal » dans la
+recherche) : le terminal d'advina, en verre dépoli : derrière la fenêtre, le
+fond d'écran flouté ; dessus, la couleur de fond du thème en transparence. Les
+16 couleurs sont des pastels qui tirent vers la couleur d'accent, et tout
+suit les Réglages en direct (accent, fond). Onglets arrondis avec un + ;
+couleurs 24 bits, souris, liens (Ctrl+clic).
+
+| Raccourci | Action |
+|---|---|
+| Ctrl+Maj+T / Ctrl+Maj+W | Nouvel onglet / fermer l'onglet |
+| Ctrl+Tab, Ctrl+Maj+Tab, Ctrl+Page préc./suiv. | Onglet suivant / précédent |
+| Alt+1…9 | Aller à l'onglet |
+| Ctrl+Maj+N | Nouvelle fenêtre |
+| Ctrl+Maj+C / Ctrl+Maj+V | Copier / coller |
+| Ctrl+= / Ctrl+- / Ctrl+0 | Agrandir / réduire / taille normale du texte |
+
+`advina terminal -e commande…` lance une commande, `--dir dossier` démarre
+ailleurs. C'est le terminal par défaut du bureau ; pour en garder un autre,
+mettez `TERMINAL=foot` (par exemple) dans `~/.config/advina/environment`.
+
 ## Widgets
 
 `advina widgets` (lancé par le compositeur au démarrage) pose sur le bureau
@@ -316,7 +341,7 @@ Fait : le compositeur (fenêtres, décorations, bureaux, layer-shell pour la
 barre, presse-papiers, verrouillage), la barre, le panneau rapide, la
 recherche floue, le popup musique, le menu d'alimentation, l'écran de
 verrouillage, les Réglages, l'assistant de bienvenue et les apps X11
-(XWayland), la Boutique et l'écran de connexion. Testé en mode imbriqué
+(XWayland), la Boutique, le Terminal et l'écran de connexion. Testé en mode imbriqué
 (`advina-compositor --nested`).
 
 Pas encore : le mode matériel (`--tty`) est écrit mais **pas encore testé sur

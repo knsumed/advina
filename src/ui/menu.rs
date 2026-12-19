@@ -34,7 +34,7 @@ enum Msg {
 fn update(_: &mut Menu, m: Msg) -> Task<Msg> {
     match m {
         Msg::Terminal => {
-            sys::spawn_shell("${TERMINAL:-foot}");
+            sys::spawn_shell("${TERMINAL:-advina terminal}");
             sys::quit(NAME)
         }
         Msg::Wallpaper => {

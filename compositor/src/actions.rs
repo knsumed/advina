@@ -89,7 +89,7 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
     }
     if mods.ctrl && mods.alt && !mods.logo {
         match raw {
-            keysyms::KEY_t | keysyms::KEY_T => return Some(sh("${TERMINAL:-foot}")),
+            keysyms::KEY_t | keysyms::KEY_T => return Some(sh("${TERMINAL:-advina terminal}")),
             keysyms::KEY_Delete | keysyms::KEY_KP_Delete => return Some(Action::Spawn(vec!["advina".into(), "power".into()])),
             _ => {}
         }
@@ -137,7 +137,7 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
         keysyms::KEY_q | keysyms::KEY_Q => Action::Close,
         keysyms::KEY_h | keysyms::KEY_H => sh("advina settings"),
         keysyms::KEY_w | keysyms::KEY_W => sh("advina wallpapers"),
-        keysyms::KEY_Return => sh("${TERMINAL:-foot}"),
+        keysyms::KEY_Return => sh("${TERMINAL:-advina terminal}"),
         keysyms::KEY_e | keysyms::KEY_E if mods.shift => Action::Quit,
         keysyms::KEY_f | keysyms::KEY_F if mods.shift => Action::ToggleFullscreen,
         keysyms::KEY_f | keysyms::KEY_F => Action::ToggleMaximize,

@@ -117,7 +117,7 @@ pub fn search<'a>(apps: &'a [App], query: &str, limit: usize) -> Vec<&'a App> {
 
 pub fn launch(app: &App) {
     if app.terminal {
-        crate::sys::spawn_shell(&format!("${{TERMINAL:-foot}} -e {}", app.exec));
+        crate::sys::spawn_shell(&format!("${{TERMINAL:-advina terminal}} -e {}", app.exec));
     } else {
         crate::sys::spawn_shell(&app.exec);
     }

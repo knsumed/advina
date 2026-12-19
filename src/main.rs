@@ -106,6 +106,15 @@ fn main() {
             }
             Ok(())
         }
+        "terminal" => {
+            // Several terminal windows may be open at once.
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            if let Err(e) = ui::terminal::run(args) {
+                eprintln!("advina terminal: {e}");
+                std::process::exit(1);
+            }
+            Ok(())
+        }
         "store" => {
             if sys::already_running("store") {
                 return;

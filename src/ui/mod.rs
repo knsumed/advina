@@ -14,6 +14,7 @@ pub mod screens;
 pub mod search;
 pub mod settings;
 pub mod store;
+pub mod terminal;
 pub mod welcome;
 pub mod widgets;
 pub mod wallpapers;

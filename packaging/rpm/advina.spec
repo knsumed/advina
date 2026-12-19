@@ -85,5 +85,6 @@ mkdir -p %{buildroot}%{_datadir}/fonts/advina
 %{_datadir}/applications/advina-settings.desktop
 %{_datadir}/applications/advina-store.desktop
 %{_datadir}/applications/advina-files.desktop
+%{_datadir}/applications/advina-terminal.desktop
 %{_datadir}/fonts/advina/
 %config(noreplace) %{_sysconfdir}/pam.d/advina-lock

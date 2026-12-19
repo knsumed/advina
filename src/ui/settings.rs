@@ -525,7 +525,7 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
             sys::set_default_sink(id);
             s.sinks.iter_mut().for_each(|k| k.2 = k.0 == id);
         }
-        Msg::Password => sys::spawn_shell("${TERMINAL:-foot} -e passwd"),
+        Msg::Password => sys::spawn_shell("${TERMINAL:-advina terminal} -e passwd"),
         Msg::Volume(v) => {
             sys::set_volume(v);
             s.volume = Some((v, false));
