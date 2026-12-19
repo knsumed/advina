@@ -123,35 +123,16 @@ fn layout_key(cfg: &Config) -> String {
 
 const USAGE: (u32, u32) = (3 * 104 + 2 * 12, 104);
 const MUSIC: (u32, u32) = (470, 180);
-const WEATHER: (u32, u32) = (270, 180);
+const WEATHER: (u32, u32) = (260, 280);
 const LYRICS: (u32, u32) = (300, 292);
 const NOTES: (u32, u32) = (300, 250);
 const EDGE: i32 = 28;
 
-const CLOUD: &str = "M7 15a4 4 0 0 1-.6-7.96A5.5 5.5 0 0 1 17 8a3.5 3.5 0 0 1 .5 7z";
-const SUN: &str = "M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4";
-const PART_SUN: &str = "M8 3v1.5M3.5 8H2M4.3 4.3l1 1M12 8a4 4 0 0 0-7.4-2.1M9 19a4 4 0 0 1-.5-7.97A5 5 0 0 1 18 11a3.5 3.5 0 0 1 .5 7z";
-const RAIN: &str = "M7 15a4 4 0 0 1-.6-7.96A5.5 5.5 0 0 1 17 8a3.5 3.5 0 0 1 .5 7zM9 18l-1 2M13 18l-1 2M17 18l-1 2";
-const SNOW: &str = "M7 15a4 4 0 0 1-.6-7.96A5.5 5.5 0 0 1 17 8a3.5 3.5 0 0 1 .5 7zM8 19h.01M12 20h.01M16 19h.01M10 22h.01M14 22h.01";
-const STORM: &str = "M7 15a4 4 0 0 1-.6-7.96A5.5 5.5 0 0 1 17 8a3.5 3.5 0 0 1 .5 7zM13 15l-2 4h3l-2 4";
-const FOG: &str = "M4 10h16M6 14h12M4 18h16M7 6h10";
 const LINES: &str = "M4 7h16M4 12h10M4 17h13";
 const PREV: &str = "M6 5h2v14H6zM20 5v14L9 12z";
 const BACK10: &str = "M12 6v12L4 12zM20 6v12l-8-6z";
 const FWD10: &str = "M12 6v12l8-6zM4 6v12l8-6z";
 const NEXT: &str = "M16 5h2v14h-2zM4 5v14l11-7z";
-
-fn sky_glyph(s: Sky) -> &'static str {
-    match s {
-        Sky::Sun => SUN,
-        Sky::PartSun => PART_SUN,
-        Sky::Cloud => CLOUD,
-        Sky::Fog => FOG,
-        Sky::Rain => RAIN,
-        Sky::Snow => SNOW,
-        Sky::Storm => STORM,
-    }
-}
 
 struct Widgets {
     p: Palette,
@@ -803,52 +784,107 @@ fn music(s: &Widgets) -> Element<'_, Msg> {
 
 fn weather(s: &Widgets) -> Element<'_, Msg> {
     let p = s.p;
-    let Some(w) = &s.weather else {
-        let msg = if s.weather_busy {
-            "Looking at the sky…"
-        } else if !s.cfg.location && s.cfg.weather_place.trim().is_empty() {
-            "Location is off. Type your town in Settings › Desktop."
-        } else {
-            "No weather yet. It shows once the computer is online."
-        };
-        return card(p, container(column![icon(CLOUD, p.muted, 34.0), text(msg).size(12).color(p.muted).align_x(Alignment::Center)].spacing(8).align_x(Alignment::Center)).center(Length::Fill), [14.0; 4]);
-    };
     let deg = |t: f32| format!("{}°", t.round() as i32);
-    let head = row![
-        container(icon(sky_glyph(data::sky(w.code)), p.text, 40.0)).padding([0, 6]),
-        Space::new().width(Length::Fill),
-        column![
-            text(deg(w.temp)).size(30).font(bold()).color(p.text),
-            text(short(&if w.place.is_empty() { data::describe(w.code).to_string() } else { format!("{} · {}", data::describe(w.code), w.place) }, 28)).size(12).color(p.muted),
-        ]
-        .align_x(Alignment::End)
-        .spacing(4),
+    let (temp, line1, line2, art) = match &s.weather {
+        Some(w) => {
+            let today = w.days.first().map(|d| format!(" · {} / {}", deg(d.hi), deg(d.lo))).unwrap_or_default();
+            let place = if w.place.is_empty() { today.trim_start_matches(" · ").to_string() } else { format!("{}{today}", short(&w.place, 14)) };
+            (deg(w.temp), data::describe(w.code).to_string(), place, sky_art(data::sky(w.code), w.day))
+        }
+        None => {
+            let msg = if s.weather_busy {
+                "Looking at the sky…"
+            } else if !s.cfg.location && s.cfg.weather_place.trim().is_empty() {
+                "Type your town in Settings"
+            } else {
+                "Shows once online"
+            };
+            ("—".to_string(), msg.to_string(), String::new(), sky_art(Sky::Cloud, true))
+        }
+    };
+    // Each piece sits at a fixed spot along the tilted capsule.
+    let at = |top: f32, left: f32, e: Element<'static, Msg>| -> Element<'static, Msg> {
+        container(e).padding(iced::Padding { top, left, right: 0.0, bottom: 0.0 }).width(Length::Fill).height(Length::Fill).into()
+    };
+    let centered = |t: String, size: f32, w: f32, c: Color, f: Font| -> Element<'static, Msg> {
+        text(t).size(size).font(f).color(c).width(w).align_x(Alignment::Center).into()
+    };
+    let art = iced::widget::svg(iced::widget::svg::Handle::from_memory(art.into_bytes())).width(100).height(93);
+    stack![
+        canvas::Canvas::new(Capsule { color: p.panel_alpha(card_alpha()) }).width(Length::Fill).height(Length::Fill),
+        at(66.0, 98.0, centered(temp, 46.0, 130.0, p.text, bold())),
+        at(124.0, 53.0, column![centered(line1, 13.0, 150.0, p.text, Font::default()), centered(line2, 11.0, 150.0, p.muted, Font::default())].spacing(2).into()),
+        at(156.0, 50.0, art.into()),
     ]
-    .padding([0, 6])
-    .align_y(Alignment::Start);
-    // The warmest day stands out, like Saturday on the mockup.
-    let warm = w.days.iter().enumerate().max_by(|a, b| a.1.hi.total_cmp(&b.1.hi)).map(|(i, _)| i);
-    let days = row(w.days.iter().enumerate().map(|(i, d)| {
-        let on = Some(i) == warm;
-        let (bg, fg) = if on { (p.accent, p.s1) } else { (p.s2, p.text) };
-        container(
-            column![
-                text(d.name.clone()).size(12).font(semibold()).color(fg),
-                icon(sky_glyph(data::sky(d.code)), fg, 20.0),
-                text(deg(d.hi)).size(15).font(bold()).color(fg),
-                text(deg(d.lo)).size(11).color(Color { a: 0.7, ..fg }),
-            ]
-            .spacing(3)
-            .align_x(Alignment::Center),
-        )
-        .center_x(Length::Fill)
-        .center_y(Length::Fill)
-        .style(super::card(bg, 26.0))
-        .into()
-    }))
-    .spacing(8)
-    .height(Length::Fill);
-    card(p, column![head, days].spacing(8), [14.0; 4])
+    .into()
+}
+
+/// The weather's tilted capsule, rounded at both ends.
+struct Capsule {
+    color: Color,
+}
+
+impl<M> canvas::Program<M> for Capsule {
+    type State = ();
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, b: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
+        let mut f = Frame::new(renderer, b.size());
+        let (w, l) = (140.0_f32, 240.0_f32);
+        f.with_save(|f| {
+            f.translate(iced::Vector::new(b.width / 2.0, b.height / 2.0));
+            f.rotate(38.0_f32.to_radians());
+            f.fill(&Path::rounded_rectangle(Point::new(-w / 2.0, -l / 2.0), iced::Size::new(w, l), (w / 2.0).into()), self.color);
+        });
+        vec![f.into_geometry()]
+    }
+}
+
+/// A soft, coloured picture of the sky (moon instead of sun at night).
+fn sky_art(sky: Sky, day: bool) -> String {
+    const DEFS: &str = r##"<defs><linearGradient id="m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E4ECFF"/><stop offset="1" stop-color="#9CB4E6"/></linearGradient><radialGradient id="s" cx="0.4" cy="0.35" r="0.7"><stop offset="0" stop-color="#FFF1A8"/><stop offset="1" stop-color="#F4A640"/></radialGradient><linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C9CED8"/></linearGradient><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B8BDC8"/><stop offset="1" stop-color="#8A909C"/></linearGradient><linearGradient id="d" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8E8A9C"/><stop offset="1" stop-color="#5C5868"/></linearGradient></defs>"##;
+    let cloud = |dx: i32, dy: i32, fill: &str| {
+        format!(r##"<g transform="translate({dx} {dy})"><path d="M60 116h62a18 18 0 0 0 2-36 26 26 0 0 0-49-6 20 20 0 0 0-15 42z" fill="url(#{fill})"/></g>"##)
+    };
+    let light = |x: i32, y: i32, r: i32| {
+        if day {
+            format!(r##"<circle cx="{x}" cy="{y}" r="{r}" fill="url(#s)"/>"##)
+        } else {
+            // A crescent: a disc with a bite out of its lower right.
+            let (a, b) = (r as f32, r as f32 * 0.85);
+            format!(
+                r##"<path d="M{x0} {y0}a{a} {a} 0 1 0 {dx} {dy}A{b} {b} 0 0 1 {x0} {y0}z" fill="url(#m)"/>"##,
+                x0 = x as f32 - a * 0.1,
+                y0 = y as f32 - a,
+                dx = a * 0.95,
+                dy = a * 1.55,
+            )
+        }
+    };
+    let body = match sky {
+        Sky::Sun => light(75, 68, 40),
+        Sky::PartSun => format!("{}{}", light(58, 50, 34), cloud(0, 0, "c")),
+        Sky::Cloud => format!("{}{}", cloud(-44, -34, "g"), cloud(-6, -6, "c")),
+        Sky::Fog => format!(
+            "{}{}",
+            cloud(-12, -38, "c"),
+            r##"<path d="M30 102h90M44 116h76M30 130h70" stroke="#C9CED8" stroke-width="7" stroke-linecap="round"/>"##
+        ),
+        Sky::Rain => format!(
+            "{}{}",
+            cloud(-12, -40, "c"),
+            r##"<path d="M58 96l-6 14M82 96l-6 14M106 96l-6 14M70 118l-5 12M94 118l-5 12" stroke="#7FB2EA" stroke-width="6" stroke-linecap="round"/>"##
+        ),
+        Sky::Snow => format!(
+            "{}{}",
+            cloud(-12, -40, "c"),
+            r##"<g fill="#FFFFFF"><circle cx="56" cy="102" r="5"/><circle cx="80" cy="106" r="5"/><circle cx="104" cy="102" r="5"/><circle cx="68" cy="124" r="5"/><circle cx="92" cy="124" r="5"/></g>"##
+        ),
+        Sky::Storm => format!(
+            "{}{}",
+            cloud(-12, -40, "d"),
+            r##"<path d="M84 88l-16 24h14l-8 22 22-30H82l8-16z" fill="#F8D36A"/>"##
+        ),
+    };
+    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 140">{DEFS}{body}</svg>"#)
 }
 
 fn lyrics(s: &Widgets) -> Element<'_, Msg> {
@@ -1102,3 +1138,4 @@ mod tests {
         assert_eq!(Kind::Weather.spot(&cfg), None);
     }
 }
+

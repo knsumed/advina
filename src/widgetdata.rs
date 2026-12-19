@@ -133,6 +133,13 @@ pub struct Weather {
     pub at: i64,
     /// What the place setting was, to fetch again when it changes.
     pub asked: String,
+    /// Daytime where the forecast is (a moon is drawn at night).
+    #[serde(default = "daytime")]
+    pub day: bool,
+}
+
+fn daytime() -> bool {
+    true
 }
 
 /// Words for a WMO weather code.
@@ -216,6 +223,7 @@ pub fn parse_forecast(json: &str, place: &str, now: chrono::NaiveDate) -> Option
         days,
         at: chrono::Utc::now().timestamp(),
         asked: String::new(),
+        day: cur.get("is_day").and_then(|d| d.as_u64()).map(|d| d != 0).unwrap_or(true),
     })
 }
 
@@ -251,7 +259,7 @@ pub fn fetch_weather(place: &str, may_locate: bool) -> Option<Weather> {
     }
     let (lat, lon, name) = locate(place)?;
     let url = format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={lat:.3}&longitude={lon:.3}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=3"
+        "https://api.open-meteo.com/v1/forecast?latitude={lat:.3}&longitude={lon:.3}&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=3"
     );
     let mut w = parse_forecast(&fetch(&url)?, &name, chrono::Local::now().date_naive())?;
     w.asked = place.to_string();
