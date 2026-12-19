@@ -11,6 +11,7 @@ backup=('etc/pam.d/advina-lock')
 makedepends=('cargo' 'git' 'make' 'curl')
 optdepends=(
   'flatpak: the Store'
+  'greetd: the advina login screen (advina-use-greeter)'
   'xorg-xwayland: X11 apps (older apps and games)'
   'pipewire: sound'
   'wireplumber: sound (wpctl)'

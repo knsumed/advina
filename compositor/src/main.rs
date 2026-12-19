@@ -46,15 +46,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
         Some("-h" | "--help") => {
-            println!("usage: advina-compositor [--nested | --tty]\n\nWithout an option, it opens as a window inside another desktop if one is running, otherwise it takes over the screen.");
+            println!("usage: advina-compositor [--nested | --tty] [--greeter]\n\nWithout an option, it opens as a window inside another desktop if one is running, otherwise it takes over the screen.\n--greeter shows only the advina login screen and quits when it is done (for greetd).");
             return Ok(());
         }
         _ => {}
     }
-    let nested = match arg.as_deref() {
-        Some("--nested") => true,
-        Some("--tty") => false,
-        _ => std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some(),
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let has = |a: &str| args.iter().any(|x| x == a);
+    let greeter = has("--greeter");
+    let nested = if has("--nested") {
+        true
+    } else if has("--tty") {
+        false
+    } else {
+        std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some()
     };
 
     let mut event_loop: EventLoop<'static, CalloopData> = EventLoop::try_new()?;
@@ -70,7 +75,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     wallpaper::watch_config(&data.state.loop_handle);
-    wallpaper::watch_idle(&data.state.loop_handle);
+    if !greeter {
+        // The login screen never sleeps or locks on its own.
+        wallpaper::watch_idle(&data.state.loop_handle);
+    }
     if let Err(e) = ipc::init(&data.state.loop_handle) {
         tracing::warn!("advina-compositor socket: {e}");
     }
@@ -79,9 +87,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::env::set_var("WAYLAND_DISPLAY", &data.state.socket_name);
     std::env::set_var("XDG_CURRENT_DESKTOP", "advina");
     std::env::set_var("XDG_SESSION_TYPE", "wayland");
-    import_environment();
-    xwayland::start(&mut data);
-    startup(&data.state);
+    if greeter {
+        start_greeter(&data.state)?;
+    } else {
+        import_environment();
+        xwayland::start(&mut data);
+        startup(&data.state);
+    }
 
     event_loop.run(None, &mut data, |data| {
         if data.state.displays_dirty {
@@ -111,6 +123,36 @@ pub fn import_environment() {
     }
     let _ = std::process::Command::new("systemctl").arg("--user").arg("import-environment").args(&vars).status();
     let _ = std::process::Command::new("dbus-update-activation-environment").arg("--systemd").args(vars).status();
+}
+
+/// Login screen mode: run only `advina greeter`, and stop when it exits
+/// (greetd then starts the chosen session).
+fn start_greeter(wm: &Wm) -> Result<(), Box<dyn std::error::Error>> {
+    use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+    let exe = std::env::var("ADVINA_GREETER").unwrap_or_else(|_| "advina".into());
+    let mut child = std::process::Command::new(&exe)
+        .arg("greeter")
+        .env("WAYLAND_DISPLAY", &wm.socket_name)
+        .spawn()
+        .map_err(|e| format!("cannot start the login screen ({exe} greeter): {e}"))?;
+    let signal = wm.loop_signal.clone();
+    wm.loop_handle
+        .insert_source(Timer::from_duration(std::time::Duration::from_millis(250)), move |_, _, _| {
+            match child.try_wait() {
+                Ok(None) => TimeoutAction::ToDuration(std::time::Duration::from_millis(250)),
+                status => {
+                    if let Ok(Some(s)) = status {
+                        if !s.success() {
+                            tracing::warn!("the login screen stopped: {s}");
+                        }
+                    }
+                    signal.stop();
+                    TimeoutAction::Drop
+                }
+            }
+        })
+        .map_err(|e| format!("greeter watch: {e}"))?;
+    Ok(())
 }
 
 /// The shell and the little helpers that come with the session.

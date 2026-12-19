@@ -87,7 +87,7 @@ fn boot() -> (Lock, Task<Msg>) {
 }
 
 /// Overwrite the typed password before dropping it.
-fn wipe(s: &mut String) {
+pub fn wipe(s: &mut String) {
     // SAFETY: zero bytes are valid UTF-8.
     unsafe { s.as_mut_vec().iter_mut().for_each(|b| *b = 0) };
     s.clear();
@@ -163,30 +163,35 @@ fn update(s: &mut Lock, m: Msg) -> Task<Msg> {
 }
 
 fn clock(s: &Lock) -> Element<'_, Msg> {
-    let p = s.p;
-    let angle = if s.cfg.animations {
-        s.started.elapsed().as_secs_f32() / TURN_SECONDS * std::f32::consts::TAU
+    clock_badge(s.p, &s.cfg, s.started, s.now, s.show_date, Msg::ToggleDate)
+}
+
+/// The big wavy clock (hours in the accent colour over minutes), turning
+/// slowly; a click shows the date. Shared with the login screen.
+pub fn clock_badge<'a, M: Clone + 'a>(p: Palette, cfg: &Config, started: Instant, now: chrono::DateTime<chrono::Local>, show_date: bool, on_press: M) -> Element<'a, M> {
+    let angle = if cfg.animations {
+        started.elapsed().as_secs_f32() / TURN_SECONDS * std::f32::consts::TAU
     } else {
         0.0
     };
-    let inside: Element<'_, Msg> = if s.show_date {
+    let inside: Element<'a, M> = if show_date {
         column![
-            text(s.now.format("%A").to_string()).size(22).color(p.text),
-            text(s.now.format("%-d").to_string()).size(84).color(p.accent),
-            text(s.now.format("%B").to_string()).size(22).color(p.text),
+            text(now.format("%A").to_string()).size(22).color(p.text),
+            text(now.format("%-d").to_string()).size(84).color(p.accent),
+            text(now.format("%B").to_string()).size(22).color(p.text),
         ]
         .align_x(Alignment::Center)
         .into()
     } else {
-        let hour = if s.cfg.clock_24h { s.now.format("%H") } else { s.now.format("%I") };
+        let hour = if cfg.clock_24h { now.format("%H") } else { now.format("%I") };
         column![
             text(hour.to_string()).size(96).line_height(0.95).color(p.accent),
-            text(s.now.format("%M").to_string()).size(96).line_height(0.95).color(p.text),
+            text(now.format("%M").to_string()).size(96).line_height(0.95).color(p.text),
         ]
         .align_x(Alignment::Center)
         .into()
     };
-    mouse_area(turning_badge(280.0, p.s1, 12, 0.08, angle, inside)).on_press(Msg::ToggleDate).into()
+    mouse_area(turning_badge(280.0, p.s1, 12, 0.08, angle, inside)).on_press(on_press).into()
 }
 
 fn login_box(s: &Lock) -> Element<'_, Msg> {

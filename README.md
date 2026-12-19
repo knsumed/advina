@@ -140,6 +140,26 @@ comme GNOME et KDE.
 Ces variables se mettent dans `~/.config/advina/environment` (une ligne
 `NOM=valeur` chacune), lu au démarrage de la session.
 
+## Écran de connexion
+
+advina a son propre écran de connexion, avec le même style que l'écran de
+verrouillage : l'horloge qui tourne, la liste des comptes, le mot de passe,
+le choix de la session (en bas à gauche) et les boutons d'alimentation (en
+bas à droite). Il retient le dernier compte et la dernière session.
+
+Il s'appuie sur **greetd**, le petit service qui vérifie le mot de passe et
+ouvre la session ; tout ce qu'on voit est advina
+(`advina-compositor --greeter` lance `advina greeter`). Pour l'activer :
+
+```sh
+sudo apt install greetd        # ou dnf / pacman
+advina-use-greeter             # demande confirmation, effet au prochain démarrage
+advina-use-greeter --undo      # revenir à l'ancien écran (GDM, SDDM…)
+```
+
+Sans ça, advina apparaît simplement dans la liste des sessions de GDM, SDDM
+ou LightDM, comme avant.
+
 ## Écran de verrouillage
 
 Super+L, « Lock » dans le menu d'alimentation, ou `advina lock`. Le fond
@@ -200,12 +220,12 @@ Fait : le compositeur (fenêtres, décorations, bureaux, layer-shell pour la
 barre, presse-papiers, verrouillage), la barre, le panneau rapide, la
 recherche floue, le popup musique, le menu d'alimentation, l'écran de
 verrouillage, les Réglages, l'assistant de bienvenue et les apps X11
-(XWayland). Testé en mode imbriqué
+(XWayland), la Boutique et l'écran de connexion. Testé en mode imbriqué
 (`advina-compositor --nested`).
 
 Pas encore : le mode matériel (`--tty`) est écrit mais **pas encore testé sur
 une vraie machine** ; l'aperçu Super+A, la capture d'écran,
-Fichiers, l'écran de connexion, les widgets. Merci
+Fichiers, les widgets. Merci
 d'ouvrir une issue si quelque chose casse.
 
 ## Développement

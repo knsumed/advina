@@ -1,0 +1,73 @@
+#!/bin/sh
+# Show the advina login screen at start-up (through greetd), or go back.
+#   advina-use-greeter          switch to the advina login screen
+#   advina-use-greeter --undo   go back to the previous login screen
+# Asks before changing anything. Needs root (re-runs itself with sudo).
+set -e
+
+CONF=/etc/greetd/config.toml
+SAVED=/etc/greetd/.advina-previous
+COMPOSITOR="$(command -v advina-compositor || echo /usr/bin/advina-compositor)"
+
+if [ "$(id -u)" -ne 0 ]; then
+    exec sudo "$0" "$@"
+fi
+
+ask() {
+    printf '%s [y/N] ' "$1"
+    read -r answer
+    case "$answer" in y|Y|yes|o|O|oui) return 0 ;; *) return 1 ;; esac
+}
+
+current_dm() {
+    systemctl show -p Id --value display-manager.service 2>/dev/null || true
+}
+
+if [ "$1" = "--undo" ]; then
+    [ -f "$SAVED" ] || { echo "Nothing to undo: advina-use-greeter was never run here."; exit 1; }
+    previous="$(sed -n 1p "$SAVED")"
+    ask "Go back to ${previous:-the previous login screen}?" || exit 0
+    [ -f "$CONF.before-advina" ] && cp "$CONF.before-advina" "$CONF"
+    systemctl disable greetd.service
+    if [ -n "$previous" ] && [ "$previous" != "greetd.service" ]; then
+        systemctl enable "$previous"
+    fi
+    rm -f "$SAVED"
+    echo "Done. The change shows at the next start-up."
+    exit 0
+fi
+
+if ! command -v greetd >/dev/null 2>&1 && [ ! -x /usr/sbin/greetd ] && [ ! -x /usr/bin/greetd ]; then
+    echo "greetd is not installed. Install it first:"
+    echo "  Debian/Ubuntu: sudo apt install greetd"
+    echo "  Fedora:        sudo dnf install greetd"
+    echo "  Arch:          sudo pacman -S greetd"
+    exit 1
+fi
+[ -f "$CONF" ] || { echo "$CONF is missing; reinstall greetd."; exit 1; }
+
+previous="$(current_dm)"
+echo "Login screen now: ${previous:-none found}"
+echo "After this: the advina login screen ($COMPOSITOR --greeter, run by greetd)."
+ask "Switch at the next start-up?" || exit 0
+
+[ -f "$CONF.before-advina" ] || cp "$CONF" "$CONF.before-advina"
+[ -f "$SAVED" ] || echo "$previous" >"$SAVED"
+
+# Set the command of [default_session]; keep the greeter user and the rest.
+tmp="$(mktemp)"
+awk -v cmd="command = \"$COMPOSITOR --greeter\"" '
+    /^\[/ { if (insec && !done) { print cmd; done = 1 } insec = ($0 == "[default_session]") ; print; next }
+    insec && /^[ \t]*command[ \t]*=/ { if (!done) { print cmd; done = 1 } next }
+    { print }
+    END { if (!done) { if (!insec) print "\n[default_session]"; print cmd } }
+' "$CONF" >"$tmp"
+cat "$tmp" >"$CONF"
+rm -f "$tmp"
+
+if [ -n "$previous" ] && [ "$previous" != "greetd.service" ]; then
+    systemctl disable "$previous"
+fi
+systemctl enable greetd.service
+echo "Done. Restart to see the advina login screen."
+echo "To go back: advina-use-greeter --undo"

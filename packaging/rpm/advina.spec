@@ -33,6 +33,7 @@ Requires:       libdrm
 Requires:       pam
 Recommends:     xorg-x11-server-Xwayland
 Recommends:     flatpak
+Recommends:     greetd
 Recommends:     pipewire
 Recommends:     wireplumber
 Recommends:     brightnessctl
@@ -73,6 +74,7 @@ mkdir -p %{buildroot}%{_datadir}/fonts/advina
 %{_bindir}/advina
 %{_bindir}/advina-compositor
 %{_bindir}/advina-session
+%{_bindir}/advina-use-greeter
 %{_datadir}/wayland-sessions/advina.desktop
 %{_datadir}/advina/
 %{_datadir}/icons/hicolor/scalable/apps/advina.svg

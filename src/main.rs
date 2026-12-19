@@ -9,6 +9,7 @@
 //!   advina wallpapers wallpaper picker
 //!   advina menu X Y  desktop right-click menu
 //!   advina settings the Settings app
+//!   advina greeter  the login screen (run by greetd)
 //!   advina store    the Store (Flatpak apps from Flathub)
 //!   advina welcome  first-start setup (--first-run: only until finished once)
 //!   advina settings-file open config.toml in an editor
@@ -16,13 +17,14 @@
 mod apps;
 mod displays;
 mod flatpak;
+mod greetd;
 mod pam;
 mod sys;
 mod theme;
 mod ui;
 
 fn usage() {
-    eprintln!("usage: advina <bar|panel|search|music|power|wallpapers|menu|settings|store|welcome|lock>");
+    eprintln!("usage: advina <bar|panel|search|music|power|wallpapers|menu|settings|store|welcome|lock|greeter>");
 }
 
 fn main() {
@@ -55,6 +57,13 @@ fn main() {
             sys::release_instance("settings");
             if let Err(e) = r {
                 eprintln!("advina settings: {e}");
+                std::process::exit(1);
+            }
+            Ok(())
+        }
+        "greeter" => {
+            if let Err(e) = ui::greeter::run() {
+                eprintln!("advina greeter: {e}");
                 std::process::exit(1);
             }
             Ok(())
