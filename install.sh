@@ -143,6 +143,12 @@ main() {
     step "Icons (Mignon pastel)"
     install_icons
 
+    # The Store installs apps for this user: it needs Flathub for this user.
+    if command -v flatpak >/dev/null; then
+        flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo ||
+            warn "could not add Flathub (the Store adds it when it opens)"
+    fi
+
     # Where it was built from and installed to, for advina-update.
     printf 'SRC_DIR=%s\nPREFIX=%s\n' "$SRC_DIR" "$PREFIX" >"$CONFIG_DIR/advina/install"
 

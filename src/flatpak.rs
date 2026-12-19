@@ -65,8 +65,11 @@ pub fn parse_rows(out: &str) -> Vec<App> {
     apps
 }
 
+/// Flathub for this user: apps are installed with --user, and a Flathub
+/// the system has (CachyOS, Fedora…) is not one the user can install from
+/// that way ("No remote refs found for 'flathub'").
 pub fn has_flathub() -> bool {
-    run(&["remotes", "--columns=name"]).map(|o| o.lines().any(|l| l.trim() == "flathub")).unwrap_or(false)
+    run(&["remotes", "--user", "--columns=name"]).map(|o| o.lines().any(|l| l.trim() == "flathub")).unwrap_or(false)
 }
 
 /// Add Flathub for this user, and fetch its catalogue (names, icons).

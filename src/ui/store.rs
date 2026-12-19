@@ -145,7 +145,12 @@ impl Store {
             notice: None,
             pics: HashMap::new(),
         };
-        let task = if flatpak { refresh() } else { Task::none() };
+        let task = match (flatpak, s.flathub) {
+            (false, _) => Task::none(),
+            (true, true) => refresh(),
+            // Added at once: there is nothing to install from without it.
+            (true, false) => Task::batch([refresh(), Task::done(Msg::AddFlathub)]),
+        };
         (s, task)
     }
 
