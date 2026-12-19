@@ -50,7 +50,7 @@ fn usage() {
 /// ADVINA_RENDERER (wgpu or tiny-skia) overrides this. ICED_BACKEND is set
 /// every time, so a popup started by the bar does not inherit the bar's.
 fn pick_renderer(cmd: &str) {
-    let gpu = matches!(cmd, "bar" | "lock" | "greeter" | "wallpapers");
+    let gpu = matches!(cmd, "bar" | "lock" | "greeter" | "wallpapers" | "welcome");
     let backend = std::env::var("ADVINA_RENDERER").ok().filter(|b| b == "wgpu" || b == "tiny-skia");
     std::env::set_var("ICED_BACKEND", backend.as_deref().unwrap_or(if gpu { "wgpu" } else { "tiny-skia" }));
 }
