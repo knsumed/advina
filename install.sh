@@ -450,15 +450,28 @@ sober_opengl() {
     if [ ! -s "$conf" ]; then
         printf '{\n    "use_opengl": true\n}\n' > "$conf"
     elif command -v python3 >/dev/null; then
-        python3 -I - "$conf" <<'PY' || true
-import json, sys
+        # A file Sober left unreadable (cut short, or not an object) is kept
+        # as config.json.broken and replaced, so Sober starts with OpenGL.
+        python3 -I - "$conf" <<'PY' || { echo "  Sober: could not set OpenGL (config.json left as is)."; return 0; }
+import json, os, shutil, sys
 p = sys.argv[1]
-d = json.load(open(p))
+try:
+    with open(p) as f:
+        d = json.load(f)
+    if not isinstance(d, dict):
+        raise ValueError("not an object")
+except (ValueError, OSError):
+    shutil.copyfile(p, p + ".broken")
+    print("  Sober: its config.json could not be read; saved as config.json.broken, starting a new one.")
+    d = {}
 d["use_opengl"] = True
-json.dump(d, open(p, "w"), indent=4)
+tmp = p + ".tmp"
+with open(tmp, "w") as f:
+    json.dump(d, f, indent=4)
+os.replace(tmp, p)
 PY
     elif command -v jq >/dev/null; then
-        jq '.use_opengl = true' "$conf" > "$conf.tmp" && mv "$conf.tmp" "$conf" || true
+        jq '.use_opengl = true' "$conf" > "$conf.tmp" && mv "$conf.tmp" "$conf" || { rm -f "$conf.tmp"; echo "  Sober: could not set OpenGL (config.json left as is)."; return 0; }
     else
         return 0
     fi
