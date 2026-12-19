@@ -140,9 +140,16 @@ main() {
     mkdir -p "$CONFIG_DIR/advina"
     [ -f "$CONFIG_DIR/advina/config.toml" ] || cp "$SRC_DIR/assets/config.toml" "$CONFIG_DIR/advina/config.toml"
 
+    # Where it was built from and installed to, for advina-update.
+    printf 'SRC_DIR=%s\nPREFIX=%s\n' "$SRC_DIR" "$PREFIX" >"$CONFIG_DIR/advina/install"
+
     check_nvidia
 
+    if [ "${ADVINA_UPDATING:-0}" = "1" ]; then
+        return
+    fi
     step "Done"
+    echo "Later, advina-update brings it up to date."
     echo "Log out, choose \"advina\" on the login screen, and log in."
     echo "Tap Super: search   Super+Q: close   Super+1..4: workspaces   Alt+Tab: switch"
     echo "If something goes wrong: Ctrl+Alt+F3 for a text console, log in, run"

@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Update advina to the latest version, from the source it was installed from.
+#
+#   advina-update            fetch, show what changed, build, install, restart the bar
+#   advina-update --check    only say whether an update is there
+#   advina-update --quick    skip the package manager step
+#   advina-update --force    rebuild even if already up to date
+set -euo pipefail
+
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}"
+INSTALL_INFO="$CONFIG_DIR/advina/install"
+REPO_URL="https://github.com/knsumed/advina"
+BRANCH="${ADVINA_BRANCH:-main}"
+MANAGED_SRC="$HOME/.local/src/advina"
+
+step() { printf '\n\033[38;2;233;184;150m==>\033[0m \033[1m%s\033[0m\n' "$*"; }
+warn() { printf '\033[33mwarning:\033[0m %s\n' "$*" >&2; }
+die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+
+CHECK=0 QUICK=0 FORCE=0
+for a in "$@"; do
+    case "$a" in
+        --check) CHECK=1 ;;
+        --quick) QUICK=1 ;;
+        --force) FORCE=1 ;;
+        -h | --help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) die "unknown option: $a (see advina-update --help)" ;;
+    esac
+done
+
+[ "$(id -u)" -ne 0 ] || [ "${ADVINA_ALLOW_ROOT:-0}" = "1" ] || die "run this as your normal user, not root (it asks for sudo when needed)"
+command -v git >/dev/null || die "git is missing"
+
+# Where advina was built from, and where it went (written by install.sh).
+SRC_DIR="" PREFIX=""
+if [ -r "$INSTALL_INFO" ]; then
+    SRC_DIR="$(sed -n 's/^SRC_DIR=//p' "$INSTALL_INFO" | head -n1)"
+    PREFIX="$(sed -n 's/^PREFIX=//p' "$INSTALL_INFO" | head -n1)"
+fi
+if [ -z "$PREFIX" ]; then
+    PREFIX="$(dirname "$(dirname "$(command -v advina 2>/dev/null || echo /usr/local/bin/advina)")")"
+fi
+[ -n "$SRC_DIR" ] && [ -d "$SRC_DIR/.git" ] || SRC_DIR="$MANAGED_SRC"
+
+if [ ! -d "$SRC_DIR/.git" ]; then
+    step "Getting the source"
+    mkdir -p "$(dirname "$SRC_DIR")"
+    git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$SRC_DIR"
+    FORCE=1
+fi
+
+step "Looking for updates"
+git -C "$SRC_DIR" fetch --quiet origin "$BRANCH" || die "could not reach $REPO_URL (no network?)"
+OLD="$(git -C "$SRC_DIR" rev-parse HEAD)"
+NEW="$(git -C "$SRC_DIR" rev-parse FETCH_HEAD)"
+echo "Source: $SRC_DIR"
+
+if [ "$OLD" = "$NEW" ] && [ "$FORCE" -eq 0 ]; then
+    echo "advina is up to date ($(git -C "$SRC_DIR" log -1 --format='%h, %cd' --date=short))."
+    exit 0
+fi
+if [ "$OLD" != "$NEW" ]; then
+    echo "What is new:"
+    # A shallow clone may not hold the old commit: then show the latest ones.
+    if git -C "$SRC_DIR" cat-file -e "$OLD^{commit}" 2>/dev/null && git -C "$SRC_DIR" merge-base --is-ancestor "$OLD" "$NEW" 2>/dev/null; then
+        git -C "$SRC_DIR" log --format='  • %s' "$OLD..$NEW" | head -n 30
+    else
+        git -C "$SRC_DIR" log --format='  • %s' -n 10 "$NEW"
+    fi
+fi
+[ "$CHECK" -eq 1 ] && { echo; echo "Run advina-update to install it."; exit 0; }
+
+step "Updating the source"
+if [ "$SRC_DIR" = "$MANAGED_SRC" ]; then
+    git -C "$SRC_DIR" checkout -q "$BRANCH" 2>/dev/null || true
+    git -C "$SRC_DIR" reset -q --hard "$NEW"
+else
+    # Your own clone: never throw away your changes.
+    git -C "$SRC_DIR" merge --ff-only -q "$NEW" ||
+        die "$SRC_DIR has changes of its own; update it with git yourself, then run advina-update --force"
+fi
+COMPOSITOR_CHANGED=1
+if [ "$OLD" != "$NEW" ] && git -C "$SRC_DIR" cat-file -e "$OLD^{commit}" 2>/dev/null; then
+    git -C "$SRC_DIR" diff --quiet "$OLD" "$NEW" -- compositor Cargo.lock && COMPOSITOR_CHANGED=0
+fi
+
+step "Building and installing"
+ADVINA_PREFIX="$PREFIX" ADVINA_NO_PACKAGES="$QUICK" ADVINA_UPDATING=1 bash "$SRC_DIR/install.sh"
+
+# Inside a running advina session: start the new bar, widgets and
+# notifications now. The compositor itself changes at the next login.
+if [ "${XDG_CURRENT_DESKTOP:-}" = "advina" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    step "Restarting the bar and the widgets"
+    for part in bar widgets notifications; do
+        pkill -f "^([^ ]*/)?advina $part\$" 2>/dev/null || true
+    done
+    sleep 0.5
+    for part in bar notifications widgets; do
+        setsid -f advina "$part" >/dev/null 2>&1 </dev/null || true
+    done
+    echo "Done: the new bar and widgets are running."
+    if [ "$COMPOSITOR_CHANGED" -eq 1 ]; then
+        echo "Log out and in again for the rest (windows, shortcuts) to be up to date too."
+    fi
+else
+    echo "Done. Log in to advina to use the new version."
+fi

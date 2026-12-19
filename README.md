@@ -48,7 +48,26 @@ Pour l'instant advina s'installe seulement ainsi (curl ou git clone). Les
 paquets apt / dnf / pacman viendront plus tard (les recettes sont déjà dans
 `packaging/`).
 
-Mettre à jour : relancer la même commande (ou `git pull && ./install.sh`).
+### Mettre à jour
+
+```sh
+advina-update
+```
+
+Il regarde s'il y a du nouveau, affiche la liste des changements, recompile,
+installe (mot de passe sudo demandé), puis relance tout de suite la barre, les
+widgets et les notifications. Le compositeur (fenêtres, raccourcis) passe à la
+nouvelle version à la prochaine connexion ; il le dit quand c'est le cas.
+
+| Option | Effet |
+|---|---|
+| `--check` | Dit seulement s'il y a une mise à jour |
+| `--quick` | Saute l'étape des paquets |
+| `--force` | Recompile même si tout est déjà à jour |
+
+Il reprend la source utilisée à l'installation (`~/.local/src/advina`, ou votre
+propre clone git, sans jamais écraser vos changements). La première fois,
+relancez l'installation une dernière fois pour obtenir `advina-update`.
 
 ### Si ça ne démarre pas
 
