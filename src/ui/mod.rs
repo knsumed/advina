@@ -70,6 +70,39 @@ pub fn badge<'a, M: 'a>(size: f32, color: Color, n: u32, amp: f32, content: Elem
     turning_badge(size, color, n, amp, 0.0, content)
 }
 
+/// Soft pastel pairs (badge, letter) for app icons.
+const PASTELS: [(u32, u32); 8] = [
+    (0xF6C6D0, 0x8A3D55), // pink
+    (0xF8D3B5, 0x8A4A22), // peach
+    (0xF5E6A8, 0x7A6216), // butter
+    (0xC6E8D2, 0x2F6B47), // mint
+    (0xC4DDF2, 0x2D5578), // sky
+    (0xDCCDF2, 0x5A3F8A), // lavender
+    (0xEBC8E6, 0x7A3A70), // lilac
+    (0xBFE6E4, 0x24685F), // aqua
+];
+
+fn rgb(v: u32) -> Color {
+    Color::from_rgb8((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+/// The pastel colours of an app: always the same for the same name.
+pub fn pastel(name: &str) -> (Color, Color) {
+    let mut h: u32 = 0x811C9DC5;
+    for b in name.trim().to_lowercase().bytes() {
+        h = (h ^ b as u32).wrapping_mul(0x01000193);
+    }
+    let (bg, fg) = PASTELS[(h % PASTELS.len() as u32) as usize];
+    (rgb(bg), rgb(fg))
+}
+
+/// A cute pastel wavy badge with the first letter of `name`.
+pub fn app_badge<'a, M: 'a>(name: &str, size: f32) -> Element<'a, M> {
+    let (bg, fg) = pastel(name);
+    let letter = name.trim().chars().next().unwrap_or('?').to_uppercase().to_string();
+    badge(size, bg, 9, 0.12, iced::widget::text(letter).size(size * 0.45).font(iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::default() }).color(fg).into())
+}
+
 /// A wavy badge whose waves are turned by `angle` radians; the content stays
 /// still. Redraw it with a growing angle to make the edge turn slowly (the
 /// clock on the lock screen does this).

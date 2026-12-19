@@ -83,7 +83,7 @@ fn new() -> (Picker, Task<Msg>) {
     let mut tasks = Vec::new();
     for (i, w) in all.iter().enumerate() {
         match w.source {
-            Source::Builtin(_) => thumbs.push(thumb(w).map(|t| t.0)),
+            Source::Plain(_) => thumbs.push(thumb(w).map(|t| t.0)),
             Source::File(_) => {
                 thumbs.push(None);
                 let w = w.clone();
@@ -141,7 +141,9 @@ fn update(s: &mut Picker, m: Msg) -> Task<Msg> {
         Msg::Thumb(i, t) => {
             if let Some((handle, tag)) = t {
                 s.thumbs[i] = Some(handle);
-                s.all[i].tag = tag.to_string();
+                if s.all[i].tag.is_empty() {
+                    s.all[i].tag = tag.to_string();
+                }
             }
         }
         Msg::Key(iced::keyboard::Event::KeyPressed { key: iced::keyboard::Key::Named(k), .. }) => {

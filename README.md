@@ -268,7 +268,7 @@ Pour s'en passer : `ADVINA_NO_XWAYLAND=1` dans `~/.config/advina/environment`.
 ## Fond d'écran
 
 Clic droit sur le bureau → **Wallpaper** : un carrousel avec l'image
-d'advina, 9 paysages intégrés et vos images de `~/Pictures/Wallpapers` ou
+d'advina, ses 9 variantes de couleur (Haze, Ember, Rose, Lavender, Sage, Glacier, Sand, Crimson, Night) et vos images de `~/Pictures/Wallpapers` ou
 `~/.local/share/advina/wallpapers`. Filtre par couleur, favoris, aléatoire ;
 le fond change en fondu dès qu'on clique.
 

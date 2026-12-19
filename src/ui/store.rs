@@ -287,14 +287,10 @@ fn title<'a>(p: Palette, t: &'a str) -> Element<'a, Msg> {
 }
 
 fn app_icon<'a>(s: &Store, id: &str, name: &str, size: f32) -> Element<'a, Msg> {
-    let p = s.p;
     match s.pics.get(id).cloned().flatten() {
         Some(Pic::Raster(h)) => image(h).width(size).height(size).content_fit(ContentFit::Contain).into(),
         Some(Pic::Vector(h)) => svg(h).width(size).height(size).into(),
-        None => {
-            let letter = name.chars().next().unwrap_or('?').to_uppercase().to_string();
-            super::badge(size, p.s2, 9, 0.1, text(letter).size(size * 0.42).color(p.accent).into())
-        }
+        None => super::app_badge(name, size),
     }
 }
 

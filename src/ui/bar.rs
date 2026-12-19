@@ -23,6 +23,9 @@ struct Bar {
 #[derive(Debug, Clone)]
 enum Msg {
     Tick,
+    /// Ask the compositor for the workspaces (often, so the dots follow Super+1..4 at once).
+    PollWorkspaces,
+    Workspaces(Vec<(u8, bool)>),
     /// Check whether the settings file changed.
     Check,
     Open(&'static str),
@@ -48,6 +51,12 @@ impl Bar {
 fn update(b: &mut Bar, m: Msg) -> Task<Msg> {
     match m {
         Msg::Tick => b.refresh(),
+        Msg::PollWorkspaces => return Task::perform(async { sys::workspaces() }, Msg::Workspaces),
+        Msg::Workspaces(w) => {
+            if b.workspaces != w {
+                b.workspaces = w;
+            }
+        }
         Msg::Check => {
             let modified = Config::modified();
             if modified != b.modified {
@@ -164,6 +173,7 @@ fn subscription(_: &Bar) -> Subscription<Msg> {
     Subscription::batch([
         iced::time::every(Duration::from_secs(2)).map(|_| Msg::Tick),
         iced::time::every(Duration::from_millis(250)).map(|_| Msg::Check),
+        iced::time::every(Duration::from_millis(80)).map(|_| Msg::PollWorkspaces),
     ])
 }
 

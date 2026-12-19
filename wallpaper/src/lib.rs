@@ -1,20 +1,20 @@
 //! advina wallpapers, shared by the compositor (which draws the desktop) and
 //! the shell (whose picker shows thumbnails).
 //!
-//! There are nine built-in landscapes (a sky gradient, a sun and three
-//! mountain ridges, as in the mockup) plus every picture found in
+//! advina ships one picture (`advina.png`) in ten colours
+//! (`advina-haze.png`, `advina-rose.png`...), installed in
+//! `<prefix>/share/advina/wallpapers`, plus every picture found in
 //! `~/.local/share/advina/wallpapers` and `~/Pictures/Wallpapers`.
-//! Pictures installed with advina (`<prefix>/share/advina/wallpapers`) are
-//! named by their file name without extension (`"advina"`), the built-ins
-//! by their id (`"haze"`), and the user's own pictures by their path.
+//! Shipped pictures are named by their file name without extension
+//! (`"advina-rose"`), the user's own pictures by their path.
 
 use std::path::{Path, PathBuf};
-use tiny_skia::{Color, FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap, Point, Shader, SpreadMode, Transform};
 
 /// The picture advina ships with (`share/advina/wallpapers/advina.png`).
 pub const DEFAULT: &str = "advina";
-/// Used when the shipped picture is missing.
-pub const FALLBACK: &str = "haze";
+/// Drawn when no shipped picture can be found: the background colour of
+/// the default picture.
+const FALLBACK_RGB: [u8; 3] = [0x64, 0x53, 0x46];
 
 /// Colour filters of the picker: (tag, label, swatch colour).
 pub const TAGS: [(&str, &str, &str); 10] = [
@@ -30,10 +30,42 @@ pub const TAGS: [(&str, &str, &str); 10] = [
     ("brown", "Brown", "#5A4D46"),
 ];
 
+/// The colours of the shipped picture, in picker order: (file stem, name, tag).
+pub const SHIPPED: [(&str, &str, &str); 10] = [
+    ("advina", "advina", "brown"),
+    ("advina-haze", "Haze", "gray"),
+    ("advina-ember", "Ember", "orange"),
+    ("advina-rose", "Rose", "pink"),
+    ("advina-lavender", "Lavender", "purple"),
+    ("advina-sage", "Sage", "green"),
+    ("advina-glacier", "Glacier", "blue"),
+    ("advina-sand", "Sand", "yellow"),
+    ("advina-crimson", "Crimson", "red"),
+    ("advina-night", "Night", "gray"),
+];
+
+/// Ids of the drawn landscapes of older versions, and the colour that
+/// replaces each.
+fn migrate(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "haze" => "advina-haze",
+        "ember" => "advina-ember",
+        "cocoa" => "advina",
+        "rose" => "advina-rose",
+        "lavender" => "advina-lavender",
+        "sage" => "advina-sage",
+        "glacier" => "advina-glacier",
+        "sand" => "advina-sand",
+        "crimson" => "advina-crimson",
+        _ => return None,
+    })
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Source {
-    Builtin(usize),
     File(PathBuf),
+    /// One flat colour, when no picture can be found.
+    Plain([u8; 3]),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,27 +76,6 @@ pub struct Wallpaper {
     /// Colour family, one of the `TAGS` (files: guessed when rendered).
     pub tag: String,
     pub source: Source,
-}
-
-// id, name, tag, sky top, sky bottom, sun, far ridge, middle ridge, near ridge
-const BUILTIN: [[&str; 9]; 9] = [
-    ["haze", "Haze", "gray", "#B9B2AA", "#A39D97", "#D9C9B6", "#9C958E", "#8A837D", "#6F6862"],
-    ["ember", "Ember", "orange", "#3A2A2A", "#E9B896", "#F6D2B0", "#8C5E4E", "#5A3C34", "#2E2622"],
-    ["cocoa", "Cocoa", "brown", "#1E1916", "#4A3A33", "#E9B896", "#3D332E", "#2E2622", "#1A1512"],
-    ["rose", "Rose", "pink", "#4B3A5C", "#E7A6B5", "#F7D6DC", "#9C6B86", "#6E4A66", "#3F2C40"],
-    ["lavender", "Lavender", "purple", "#5B4A8C", "#D79BE0", "#F1D2F2", "#8E6CB8", "#5E4A88", "#2F2750"],
-    ["sage", "Sage", "green", "#C9D3C0", "#8FA58C", "#F0EDDC", "#7C9178", "#5D735C", "#3C4D3D"],
-    ["glacier", "Glacier", "blue", "#24364F", "#9DB9D6", "#EAF2FA", "#6C88A8", "#435E7E", "#22354D"],
-    ["sand", "Sand", "yellow", "#E8D9B5", "#D9B26A", "#FFF1D0", "#C29A5A", "#9A7440", "#6B4F2B"],
-    ["crimson", "Crimson", "red", "#2A1416", "#C2584B", "#F2B38A", "#8A3A34", "#5A2422", "#2B1212"],
-];
-
-pub fn builtins() -> Vec<Wallpaper> {
-    BUILTIN
-        .iter()
-        .enumerate()
-        .map(|(i, r)| Wallpaper { id: r[0].into(), name: r[1].into(), tag: r[2].into(), source: Source::Builtin(i) })
-        .collect()
 }
 
 /// Folders holding the pictures installed with advina.
@@ -94,21 +105,25 @@ fn pictures_in(dirs: &[PathBuf]) -> Vec<PathBuf> {
     files
 }
 
-/// Shipped pictures, one per name (the first folder wins).
+/// Shipped pictures, one per name (the first folder wins): the colours of
+/// the advina picture first, in `SHIPPED` order, then any other.
 fn shipped() -> Vec<Wallpaper> {
     let mut out: Vec<Wallpaper> = Vec::new();
     for dir in system_dirs() {
         for path in pictures_in(std::slice::from_ref(&dir)) {
             let mut w = from_file(&path);
             w.id = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
-            if w.id == DEFAULT {
-                w.name = "advina".into();
+            if let Some(&(_, name, tag)) = SHIPPED.iter().find(|s| s.0 == w.id) {
+                w.name = name.into();
+                w.tag = tag.into();
             }
             if !out.iter().any(|o| o.id == w.id) {
                 out.push(w);
             }
         }
     }
+    let rank = |w: &Wallpaper| SHIPPED.iter().position(|s| s.0 == w.id).unwrap_or(SHIPPED.len());
+    out.sort_by_key(rank);
     out
 }
 
@@ -131,10 +146,9 @@ fn from_file(path: &Path) -> Wallpaper {
     Wallpaper { id: path.to_string_lossy().into_owned(), name, tag: String::new(), source: Source::File(path.to_path_buf()) }
 }
 
-/// The shipped pictures, the built-ins, then the user's pictures by name.
+/// The shipped pictures, then the user's pictures by name.
 pub fn list() -> Vec<Wallpaper> {
     let mut out = shipped();
-    out.extend(builtins());
     let mut files = pictures_in(&user_dirs());
     files.dedup();
     out.extend(files.iter().map(|p| from_file(p)));
@@ -143,18 +157,21 @@ pub fn list() -> Vec<Wallpaper> {
 
 /// The wallpaper a config value names (unknown ids fall back to the default).
 pub fn find(id: &str) -> Wallpaper {
-    if let Some(w) = builtins().into_iter().find(|w| w.id == id) {
-        return w;
-    }
+    let id = migrate(id).unwrap_or(id);
     let path = expand_home(id);
     if is_picture(&path) && path.is_file() {
         return from_file(&path);
     }
-    let shipped = shipped();
-    if let Some(w) = shipped.iter().find(|w| w.id == id).or_else(|| shipped.iter().find(|w| w.id == DEFAULT)) {
+    let all = shipped();
+    if let Some(w) = all.iter().find(|w| w.id == id).or_else(|| all.iter().find(|w| w.id == DEFAULT)) {
         return w.clone();
     }
-    builtins().into_iter().find(|w| w.id == FALLBACK).unwrap()
+    all.into_iter().next().unwrap_or_else(|| Wallpaper {
+        id: DEFAULT.into(),
+        name: "advina".into(),
+        tag: "brown".into(),
+        source: Source::Plain(FALLBACK_RGB),
+    })
 }
 
 fn expand_home(s: &str) -> PathBuf {
@@ -182,7 +199,7 @@ impl Picture {
 pub fn render(wp: &Wallpaper, width: u32, height: u32) -> Option<Picture> {
     let (width, height) = (width.max(1), height.max(1));
     match &wp.source {
-        Source::Builtin(i) => render_builtin(*i, width, height),
+        Source::Plain(c) => Some(Picture { width, height, rgba: [c[0], c[1], c[2], 255].repeat((width * height) as usize) }),
         Source::File(path) => {
             let img = image::open(path).ok()?;
             let img = img.resize_to_fill(width, height, image::imageops::FilterType::Triangle).to_rgba8();
@@ -199,71 +216,6 @@ pub fn render(wp: &Wallpaper, width: u32, height: u32) -> Option<Picture> {
             Some(Picture { width: w, height: h, rgba })
         }
     }
-}
-
-fn color(hex: &str, alpha: f32) -> Color {
-    let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0);
-    Color::from_rgba8((v >> 16) as u8, (v >> 8) as u8, v as u8, (alpha * 255.0).round() as u8)
-}
-
-/// The ridge outline, exactly as the mockup computes it (same pseudo-random
-/// sequence), in the 1600×1000 drawing space.
-fn ridge(seed: i64, base: f64, amp: f64, n: i64) -> Vec<(f32, f32)> {
-    let mut a = seed * 9301 + 49297;
-    let mut rnd = || {
-        a = (a * 9301 + 49297) % 233280;
-        a as f64 / 233280.0
-    };
-    let mut pts = vec![(-50.0, 1000.0)];
-    for i in 0..=n {
-        let x = -50.0 + (1700.0 / n as f64) * i as f64;
-        let y = if i % 2 == 1 { base - amp * 0.3 * rnd() } else { base - amp * (0.55 + 0.45 * rnd()) };
-        pts.push((x.round() as f32, y.round() as f32));
-    }
-    pts.push((1650.0, 1000.0));
-    pts
-}
-
-fn render_builtin(i: usize, width: u32, height: u32) -> Option<Picture> {
-    let c = BUILTIN.get(i)?;
-    let mut pm = Pixmap::new(width, height)?;
-    // viewBox 0 0 1600 1000, "xMidYMid slice".
-    let s = (width as f32 / 1600.0).max(height as f32 / 1000.0);
-    let t = Transform::from_row(s, 0.0, 0.0, s, (width as f32 - 1600.0 * s) / 2.0, (height as f32 - 1000.0 * s) / 2.0);
-
-    let sky = LinearGradient::new(
-        Point::from_xy(0.0, 0.0),
-        Point::from_xy(0.0, 1000.0),
-        vec![GradientStop::new(0.0, color(c[3], 1.0)), GradientStop::new(1.0, color(c[4], 1.0))],
-        SpreadMode::Pad,
-        Transform::identity(),
-    )?;
-    let mut paint = Paint { shader: sky, anti_alias: true, ..Paint::default() };
-    let rect = tiny_skia::Rect::from_xywh(-100.0, -100.0, 1800.0, 1200.0)?;
-    pm.fill_rect(rect, &paint, t, None);
-
-    let sun_x = 300.0 + ((i * 397) % 1000) as f32;
-    let sun_y = 260.0 + ((i * 53) % 120) as f32;
-    paint.shader = Shader::SolidColor(color(c[5], 0.85));
-    if let Some(sun) = PathBuilder::from_circle(sun_x, sun_y, 120.0) {
-        pm.fill_path(&sun, &paint, FillRule::Winding, t, None);
-    }
-
-    let i = i as i64;
-    for (pts, fill) in [(ridge(i + 3, 640.0, 280.0, 9), c[6]), (ridge(i + 11, 780.0, 260.0, 7), c[7]), (ridge(i + 29, 920.0, 200.0, 11), c[8])] {
-        let mut pb = PathBuilder::new();
-        pb.move_to(pts[0].0, pts[0].1);
-        for p in &pts[1..] {
-            pb.line_to(p.0, p.1);
-        }
-        pb.close();
-        if let Some(path) = pb.finish() {
-            paint.shader = Shader::SolidColor(color(fill, 1.0));
-            pm.fill_path(&path, &paint, FillRule::Winding, t, None);
-        }
-    }
-    // Everything is opaque, so premultiplied and straight RGBA are the same.
-    Some(Picture { width, height, rgba: pm.take() })
 }
 
 /// Guess the colour family of an RGBA picture from its average colour.
@@ -324,33 +276,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nine_builtins_and_default_exists() {
-        assert_eq!(builtins().len(), 9);
-        // From the source tree, the shipped picture is found in assets/.
+    fn ten_colours_in_order_and_default_exists() {
+        // From the source tree, the shipped pictures are found in assets/.
+        let all = list();
+        let ids: Vec<&str> = all.iter().take(SHIPPED.len()).map(|w| w.id.as_str()).collect();
+        assert_eq!(ids, SHIPPED.iter().map(|s| s.0).collect::<Vec<_>>());
         assert_eq!(find("nope").id, DEFAULT);
         assert!(matches!(find(DEFAULT).source, Source::File(_)));
-        assert_eq!(list()[0].id, DEFAULT);
-        assert_eq!(find("glacier").name, "Glacier");
+        let rose = find("advina-rose");
+        assert_eq!((rose.name.as_str(), rose.tag.as_str()), ("Rose", "pink"));
     }
 
     #[test]
-    fn builtin_renders_sky_on_top_and_ridge_below() {
-        let p = render(&find("glacier"), 160, 100).unwrap();
-        assert_eq!(p.rgba.len(), 160 * 100 * 4);
-        let at = |x: usize, y: usize| &p.rgba[(y * 160 + x) * 4..(y * 160 + x) * 4 + 4];
-        // Top-left: sky top colour #24364F.
-        assert!(at(1, 0)[0].abs_diff(0x24) < 6 && at(1, 0)[2].abs_diff(0x4F) < 6);
-        // Bottom: near ridge #22354D.
-        assert!(at(80, 99)[2].abs_diff(0x4D) < 6);
-        assert!(p.rgba.chunks(4).all(|px| px[3] == 255));
+    fn old_landscape_ids_move_to_a_colour() {
+        assert_eq!(find("glacier").id, "advina-glacier");
+        assert_eq!(find("cocoa").id, DEFAULT);
     }
 
     #[test]
-    fn ridge_matches_mockup_sequence() {
-        // First point after the start, seed 3 (haze, far ridge), from the JS.
-        let pts = ridge(3, 640.0, 280.0, 9);
-        assert_eq!(pts[1].0, -50.0);
-        assert_eq!(pts.len(), 12);
+    fn plain_fallback_renders() {
+        let w = Wallpaper { id: DEFAULT.into(), name: String::new(), tag: String::new(), source: Source::Plain(FALLBACK_RGB) };
+        let p = render(&w, 4, 3).unwrap();
+        assert_eq!(p.rgba.len(), 4 * 3 * 4);
+        assert_eq!(&p.rgba[..4], &[0x64, 0x53, 0x46, 255]);
     }
 
     #[test]

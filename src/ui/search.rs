@@ -82,11 +82,10 @@ fn view(s: &Search) -> Element<'_, Msg> {
 
     let list = column(results(s).into_iter().enumerate().map(|(i, a)| {
         let on = i == s.selected;
-        let letter = a.name.chars().next().unwrap_or('?').to_uppercase().to_string();
         let fg = if on { p.s1 } else { p.text };
         button(
             row![
-                super::badge(30.0, if on { p.s1 } else { p.s2 }, 8, 0.12, text(letter).size(13).color(if on { p.accent } else { p.text }).into()),
+                super::app_badge(&a.name, 32.0),
                 text(a.name.clone()).size(15).color(fg),
             ]
             .spacing(12)

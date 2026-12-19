@@ -2,9 +2,8 @@
 name = "advina-wallpaper"
 version = "0.1.0"
 edition = "2021"
-description = "advina wallpapers: the built-in landscapes and the user's own pictures"
+description = "advina wallpapers: the advina picture in ten colours and the user's own pictures"
 license = "MIT"
 
 [dependencies]
-tiny-skia = "0.11"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }

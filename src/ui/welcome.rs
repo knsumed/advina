@@ -52,7 +52,7 @@ impl Welcome {
         let cfg = Config::load();
         let thumbs = advina_wallpaper::list()
             .into_iter()
-            .take(8)
+            .take(advina_wallpaper::SHIPPED.len())
             .filter_map(|w| {
                 let pic = advina_wallpaper::render(&w, 176, 110)?;
                 Some((w.id, w.name, image::Handle::from_rgba(pic.width, pic.height, pic.rgba)))
@@ -171,7 +171,7 @@ fn page(s: &Welcome) -> Element<'_, Msg> {
                 .iter()
                 .map(|(id, name, handle)| {
                     let on = *id == current;
-                    let pic = image(handle.clone()).content_fit(ContentFit::Cover).width(132).height(82).border_radius(12.0);
+                    let pic = image(handle.clone()).content_fit(ContentFit::Cover).width(112).height(70).border_radius(12.0);
                     let framed = button(pic)
                         .padding(3)
                         .style(move |_, _| button::Style {
@@ -186,7 +186,7 @@ fn page(s: &Welcome) -> Element<'_, Msg> {
             let mut grid = column![].spacing(10).align_x(Alignment::Center);
             let mut it = cards.into_iter().peekable();
             while it.peek().is_some() {
-                grid = grid.push(row(it.by_ref().take(4)).spacing(10));
+                grid = grid.push(row(it.by_ref().take(5)).spacing(10));
             }
             column![heading(p, "Wallpaper", "More later: right-click the desktop, then Wallpaper."), grid].spacing(24).align_x(Alignment::Center).into()
         }
