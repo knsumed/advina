@@ -44,30 +44,38 @@ fn run_for(cmd: &str, args: &[&str], limit: Duration) -> Option<String> {
     Some(String::from_utf8_lossy(&out).trim().to_string())
 }
 
-/// Start a program and forget about it. If it is missing or fails, say so
-/// in popups.log (advina-report gathers it), with what it printed.
+/// Start a program and forget about it. What it prints goes to apps.log,
+/// never to a pipe of ours: the program often outlives us (search, the
+/// Store and the dock's menu close at once), and writing to a pipe nobody
+/// reads any more kills it (Discord: "write EPIPE"). If it is missing or
+/// fails, popups.log says so (advina-report gathers both).
 pub fn spawn(cmd: &str, args: &[&str]) {
-    let child = Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn();
+    let (stdout, stderr) = match app_log().and_then(|f| Some((f.try_clone().ok()?, f))) {
+        Some((a, b)) => (Stdio::from(a), Stdio::from(b)),
+        None => (Stdio::null(), Stdio::null()),
+    };
+    let child = Command::new(cmd).args(args).stdin(Stdio::null()).stdout(stdout).stderr(stderr).spawn();
     let line = format!("{cmd} {}", args.join(" "));
     match child {
         Err(e) => log_line(&format!("could not start {line}: {e}")),
         Ok(mut child) => {
-            std::thread::spawn(move || {
-                use std::io::Read;
-                let mut err = String::new();
-                if let Some(mut e) = child.stderr.take() {
-                    // Keep the start, drain the rest (a chatty app must not grow us).
-                    let _ = (&mut e).take(2048).read_to_string(&mut err);
-                    let _ = std::io::copy(&mut e, &mut std::io::sink());
-                }
-                match child.wait() {
-                    Ok(st) if st.success() => {}
-                    Ok(st) => log_line(&format!("{line} failed ({st}): {}", err.trim())),
-                    Err(e) => log_line(&format!("{line}: {e}")),
-                }
+            std::thread::spawn(move || match child.wait() {
+                Ok(st) if st.success() => {}
+                Ok(st) => log_line(&format!("{line} failed ({st}); its output is in apps.log")),
+                Err(e) => log_line(&format!("{line}: {e}")),
             });
         }
     }
+}
+
+/// apps.log, for what started programs print (a new one past 1 MiB).
+fn app_log() -> Option<std::fs::File> {
+    let dir = popup_log()?.parent()?.to_path_buf();
+    let path = dir.join("apps.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1024 * 1024) {
+        let _ = std::fs::rename(&path, dir.join("apps.old.log"));
+    }
+    std::fs::OpenOptions::new().create(true).append(true).open(path).ok()
 }
 
 /// One timestamped line in popups.log.
@@ -582,3 +590,4 @@ pub fn has(program: &str) -> bool {
         .map(|paths| std::env::split_paths(&paths).any(|d| d.join(program).is_file()))
         .unwrap_or(false)
 }
+
