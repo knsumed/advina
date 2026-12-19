@@ -148,6 +148,8 @@ main() {
 
     check_nvidia
 
+    use_advina_login "$distro"
+
     if [ "${ADVINA_UPDATING:-0}" = "1" ]; then
         return
     fi
@@ -172,6 +174,36 @@ install_icons() {
     fi
     # Its installer asks about updates on a terminal: no terminal, no question.
     (cd "$src" && bash ./install.sh </dev/null >/dev/null) || warn "could not install the icons"
+}
+
+# On a KDE machine that starts on SDDM, the advina login screen takes over
+# (through greetd), once: SDDM stays installed, and KDE can still be chosen
+# on the advina login screen. advina-use-greeter --undo goes back to SDDM,
+# and is then left alone at later updates. ADVINA_KEEP_LOGIN=1 skips it.
+use_advina_login() {
+    local done_file=/var/lib/advina/login-switched dm
+    [ "${ADVINA_KEEP_LOGIN:-0}" = "1" ] && return 0
+    [ -e "$done_file" ] && return 0
+    dm="$(systemctl show -p Id --value display-manager.service 2>/dev/null || true)"
+    [ "$dm" = "sddm.service" ] || return 0
+    if ! command -v plasmashell >/dev/null 2>&1 && ! command -v startplasma-wayland >/dev/null 2>&1 &&
+        ! ls /usr/share/wayland-sessions/plasma*.desktop /usr/share/xsessions/plasma*.desktop >/dev/null 2>&1; then
+        return 0
+    fi
+    step "Login screen: KDE with SDDM found, switching to the advina login screen"
+    case "$1" in
+        arch) $SUDO pacman -S --needed --noconfirm greetd >/dev/null ;;
+        fedora) $SUDO dnf install -y greetd >/dev/null ;;
+        debian) $SUDO apt-get install -y greetd >/dev/null ;;
+        *) false ;;
+    esac || { warn "could not install greetd: keeping SDDM"; return 0; }
+    if $SUDO "$PREFIX/bin/advina-use-greeter" --yes; then
+        $SUDO mkdir -p /var/lib/advina
+        $SUDO touch "$done_file"
+        echo "  SDDM is only turned off. To go back: advina-use-greeter --undo"
+    else
+        warn "could not switch the login screen: keeping SDDM"
+    fi
 }
 
 # NVIDIA's own driver needs kernel modesetting for any Wayland desktop.

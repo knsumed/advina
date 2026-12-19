@@ -2,7 +2,9 @@
 # Show the advina login screen at start-up (through greetd), or go back.
 #   advina-use-greeter          switch to the advina login screen
 #   advina-use-greeter --undo   go back to the previous login screen
-# Asks before changing anything. Needs root (re-runs itself with sudo).
+#   advina-use-greeter --yes    switch without asking (the installer uses it)
+# Asks before changing anything (unless --yes). Needs root (re-runs itself
+# with sudo).
 set -e
 
 CONF=/etc/greetd/config.toml
@@ -13,7 +15,11 @@ if [ "$(id -u)" -ne 0 ]; then
     exec sudo "$0" "$@"
 fi
 
+YES=0
+[ "$1" = "--yes" ] && YES=1
+
 ask() {
+    [ "$YES" = 1 ] && return 0
     printf '%s [y/N] ' "$1"
     read -r answer
     case "$answer" in y|Y|yes|o|O|oui) return 0 ;; *) return 1 ;; esac
@@ -56,7 +62,12 @@ ask "Switch at the next start-up?" || exit 0
 
 # Set the command of [default_session]; keep the greeter user and the rest.
 tmp="$(mktemp)"
-awk -v cmd="command = \"$COMPOSITOR --greeter\"" '
+# If the advina login screen cannot start (no screen it can use, a broken
+# build), greetd's text login comes instead, never a black screen: log in
+# there and run  advina-use-greeter --undo  to go back.
+FALLBACK=""
+command -v agreety >/dev/null 2>&1 && FALLBACK=" || exec agreety --cmd /bin/sh"
+awk -v cmd="command = \"sh -c '$COMPOSITOR --greeter$FALLBACK'\"" '
     /^\[/ { if (insec && !done) { print cmd; done = 1 } insec = ($0 == "[default_session]") ; print; next }
     insec && /^[ \t]*command[ \t]*=/ { if (!done) { print cmd; done = 1 } next }
     { print }
