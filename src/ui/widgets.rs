@@ -916,7 +916,10 @@ fn view(s: &Widgets, id: Id) -> Element<'_, Msg> {
                 .style(|_| container::Style { background: Some(Background::Color(Color { a: 0.18, ..Color::BLACK })), ..Default::default() })
                 .into()
         }
-        Some(_) => body,
+        // Between the grab and the full-screen resize: the surface may
+        // already be screen-sized, and the card would stretch over all of it
+        // (a big light sheet on real screens). Show nothing for that frame.
+        Some(_) => Space::new().into(),
         None if s.menu == Some(id) => stack![body, menu(s.p, kind)].into(),
         None => iced::widget::mouse_area(body)
             .on_move(move |p| Msg::Inside(kind, p))
