@@ -308,6 +308,7 @@ pub fn pair(mac: &str) -> Result<(), String> {
 }
 
 pub fn connect_device(mac: &str) -> Result<(), String> {
+    pause(mac, false);
     // Headphones often connect by themselves right after pairing.
     if connected(mac) {
         let _ = run_all("bluetoothctl", &["trust", mac], Duration::from_secs(5));
@@ -555,19 +556,114 @@ pub fn restore() {
     }
 }
 
+/// Disconnected by hand: no reconnecting until the next login (it stays
+/// remembered, so it comes back by itself after a reboot).
 pub fn disconnect_device(mac: &str) {
-    remember(mac, false);
+    pause(mac, true);
     let _ = run_all("bluetoothctl", &["disconnect", mac], Duration::from_secs(10));
 }
 
 pub fn forget_device(mac: &str) {
     remember(mac, false);
+    pause(mac, false);
     let _ = run_all("bluetoothctl", &["remove", mac], Duration::from_secs(10));
+}
+
+fn paused_file() -> std::path::PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("advina-bt-paused")
+}
+
+fn paused() -> Vec<String> {
+    std::fs::read_to_string(paused_file()).unwrap_or_default().lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
+}
+
+fn pause(mac: &str, on: bool) {
+    let mut v = paused();
+    v.retain(|m| m != mac);
+    if on {
+        v.push(mac.to_string());
+    }
+    let _ = std::fs::write(paused_file(), v.join("\n"));
+}
+
+/// How long to wait before trying a device again after `fails` misses:
+/// soon at first (it was just switched on?), then every half minute.
+pub fn retry_after(fails: u32) -> Duration {
+    Duration::from_secs(match fails {
+        0 => 0,
+        1 => 8,
+        2 => 15,
+        _ => 30,
+    })
+}
+
+/// For the whole session: any device that gets connected is remembered,
+/// and remembered ones are connected again as soon as they are switched on
+/// (headphones turned on after login, after a reboot, back in range...).
+pub fn watch() {
+    if crate::sys::already_running("bt-watch") {
+        return;
+    }
+    let display = std::env::var_os("XDG_RUNTIME_DIR").zip(std::env::var_os("WAYLAND_DISPLAY")).map(|(d, w)| std::path::PathBuf::from(d).join(w));
+    let mut tries: std::collections::HashMap<String, (u32, Instant)> = std::collections::HashMap::new();
+    let mut trusted: Vec<String> = Vec::new();
+    loop {
+        std::thread::sleep(Duration::from_secs(6));
+        // The session is over.
+        if display.as_ref().is_some_and(|d| !d.exists()) {
+            break;
+        }
+        let st = load_state();
+        if st.off {
+            continue;
+        }
+        let Some(show) = out("bluetoothctl", &["show"]) else { continue };
+        if !show.lines().any(|l| l.trim() == "Powered: yes") {
+            continue;
+        }
+        let now_connected = list(Some("Connected"));
+        for (mac, _) in &now_connected {
+            tries.remove(mac);
+            if !st.devices.contains(mac) {
+                remember(mac, true);
+            }
+        }
+        let paired = list(Some("Paired"));
+        let held = paused();
+        for mac in &st.devices {
+            if !paired.iter().any(|p| &p.0 == mac) || now_connected.iter().any(|c| &c.0 == mac) || held.contains(mac) {
+                continue;
+            }
+            // Trusted devices may connect to us by themselves.
+            if !trusted.contains(mac) {
+                let _ = run_all("bluetoothctl", &["trust", mac], Duration::from_secs(5));
+                trusted.push(mac.clone());
+            }
+            let (fails, last) = tries.get(mac).copied().unwrap_or((0, Instant::now()));
+            if fails > 0 && last.elapsed() < retry_after(fails) {
+                continue;
+            }
+            let (ok, text) = run_all("bluetoothctl", &["connect", mac], Duration::from_secs(10));
+            if ok || text.contains("Connection successful") {
+                tries.remove(mac);
+                crate::sys::log_line(&format!("bluetooth: {mac} connected again"));
+            } else {
+                tries.insert(mac.clone(), (fails + 1, Instant::now()));
+            }
+        }
+    }
+    crate::sys::release_instance("bt-watch");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retries_slow_down() {
+        assert!(retry_after(1) < retry_after(2));
+        assert_eq!(retry_after(5), retry_after(9));
+    }
 
     #[test]
     fn bluetooth_audio_is_found() {

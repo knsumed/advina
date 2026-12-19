@@ -67,6 +67,7 @@ fn main() {
         "autostart" => {
             misc::run_startup_apps();
             net::restore();
+            net::watch();
             return;
         }
         "notifications" => {
