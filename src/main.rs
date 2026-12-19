@@ -39,15 +39,16 @@ fn usage() {
 
 /// What opens on a click draws on the CPU: starting the GPU renderer
 /// (wgpu probes every Vulkan/GL driver) costs one to three seconds, the CPU
-/// one a few milliseconds. The bar, the widgets and the full-screen
-/// wallpaper carousel animate large areas,
-/// so they keep the GPU. ICED_BACKEND (wgpu or tiny-skia) overrides this.
+/// one a few milliseconds. The bar, the lock screen, the login screen and
+/// the full-screen wallpaper carousel animate large areas, so they keep the
+/// GPU. The widgets are small and must never vanish: they draw on the CPU,
+/// out of reach of GPU driver trouble (Vulkan failing on NVIDIA).
+/// ADVINA_RENDERER (wgpu or tiny-skia) overrides this. ICED_BACKEND is set
+/// every time, so a popup started by the bar does not inherit the bar's.
 fn pick_renderer(cmd: &str) {
-    if std::env::var_os("ICED_BACKEND").is_some() {
-        return;
-    }
-    let gpu = matches!(cmd, "bar" | "widgets" | "lock" | "greeter" | "wallpapers");
-    std::env::set_var("ICED_BACKEND", if gpu { "wgpu" } else { "tiny-skia" });
+    let gpu = matches!(cmd, "bar" | "lock" | "greeter" | "wallpapers");
+    let backend = std::env::var("ADVINA_RENDERER").ok().filter(|b| b == "wgpu" || b == "tiny-skia");
+    std::env::set_var("ICED_BACKEND", backend.as_deref().unwrap_or(if gpu { "wgpu" } else { "tiny-skia" }));
 }
 
 fn main() {
