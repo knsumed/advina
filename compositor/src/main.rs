@@ -14,6 +14,7 @@ mod grabs;
 mod handlers;
 mod input;
 mod displays;
+mod dock;
 mod ipc;
 mod lock;
 mod overlay;
@@ -79,6 +80,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     wallpaper::watch_config(&data.state.loop_handle);
+    wallpaper::watch_game_mode(&data.state.loop_handle);
+    appicon::set_theme(&data.state.theme.icon_theme);
     if !greeter {
         // The login screen never sleeps or locks on its own.
         wallpaper::watch_idle(&data.state.loop_handle);
@@ -165,6 +168,8 @@ fn startup(wm: &Wm) {
     run("advina bar");
     run("advina notifications");
     run("advina widgets");
+    // Exits at once when the dock is off.
+    run("advina dock");
     // The welcome shows only until it has been finished once.
     run("advina welcome --first-run");
     run("command -v cliphist >/dev/null && wl-paste --watch cliphist store");

@@ -19,6 +19,14 @@ struct Config {
     sleep_after: u32,
     lock_after: u32,
     night_light: bool,
+    icon_theme: String,
+    cursor_theme: String,
+    cursor_size: u32,
+    game_mode: bool,
+    game_auto: bool,
+    game_quiet: bool,
+    game_no_animations: bool,
+    game_performance: bool,
 }
 
 impl Default for Config {
@@ -38,6 +46,14 @@ impl Default for Config {
             sleep_after: 0,
             lock_after: 5,
             night_light: false,
+            icon_theme: "Mignon-pastel".into(),
+            cursor_theme: String::new(),
+            cursor_size: 24,
+            game_mode: false,
+            game_auto: true,
+            game_quiet: true,
+            game_no_animations: true,
+            game_performance: true,
         }
     }
 }
@@ -79,6 +95,18 @@ pub struct Theme {
     pub sleep_after: u32,
     /// Minutes without input before the screen locks (0: never).
     pub lock_after: u32,
+    /// The animations setting itself (`animations` is turned off while a
+    /// game runs, if the user asked for that).
+    pub animations_setting: bool,
+    pub icon_theme: String,
+    pub cursor_theme: String,
+    pub cursor_size: u32,
+    /// Game mode turned on by hand; on by itself for fullscreen windows.
+    pub game_mode: bool,
+    pub game_auto: bool,
+    pub game_quiet: bool,
+    pub game_no_animations: bool,
+    pub game_performance: bool,
 }
 
 fn hex(s: &str) -> Rgba {
@@ -171,6 +199,15 @@ impl Theme {
             sleep_after: cfg.sleep_after,
             lock_after: cfg.lock_after,
             night: cfg.night_light,
+            animations_setting: cfg.animations,
+            icon_theme: cfg.icon_theme,
+            cursor_theme: cfg.cursor_theme,
+            cursor_size: if (8..=256).contains(&cfg.cursor_size) { cfg.cursor_size } else { 24 },
+            game_mode: cfg.game_mode,
+            game_auto: cfg.game_auto,
+            game_quiet: cfg.game_quiet,
+            game_no_animations: cfg.game_no_animations,
+            game_performance: cfg.game_performance,
         }
     }
 

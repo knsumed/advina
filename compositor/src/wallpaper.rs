@@ -262,6 +262,9 @@ impl Wm {
             self.display_config = displays;
             self.displays_dirty = true;
         }
+        crate::appicon::set_theme(&self.theme.icon_theme);
+        // Game mode settings may have changed (and `animations` with them).
+        self.update_game_mode();
         self.needs_redraw = true;
     }
 
@@ -273,6 +276,16 @@ impl Wm {
             tracing::warn!("keyboard layout {layout:?}: {e:?}");
         }
     }
+}
+
+/// Game mode follows fullscreen windows: look twice a second.
+pub fn watch_game_mode(handle: &smithay::reexports::calloop::LoopHandle<'static, CalloopData>) {
+    use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+    let _ = std::fs::remove_file(crate::dock::game_flag());
+    let _ = handle.insert_source(Timer::from_duration(std::time::Duration::from_millis(500)), |_, _, data| {
+        data.state.update_game_mode();
+        TimeoutAction::ToDuration(std::time::Duration::from_millis(500))
+    });
 }
 
 /// Watch the settings file and reload when it changes (checked every second).

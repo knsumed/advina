@@ -9,6 +9,11 @@
 //!   outputs         -> the screens, as one line of JSON (see displays.rs)
 //!   screenshot [area|screen|window] -> take a screenshot
 //!   overview        -> open or close the overview (Super+A)
+//!   windows         -> every window, as one line of JSON
+//!   dock <edge> <thickness> <length> -> JSON: is the dock covered, game mode, windows
+//!   activate <id> [toggle] -> bring a window forward (toggle: put it away if in front)
+//!   close <id>      -> close that window
+//!   game            -> "1" while game mode is on
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
@@ -86,10 +91,28 @@ pub fn handle_command(wm: &mut Wm, cmd: &str) -> String {
             wm.run(Action::Overview);
             "ok\n".into()
         }
-        Some("close") => {
-            wm.run(Action::Close);
-            "ok\n".into()
+        Some("close") => match parts.next().and_then(|n| n.parse::<u64>().ok()) {
+            Some(id) => if wm.close_id(id) { "ok\n".into() } else { "error: no such window\n".into() },
+            None => {
+                wm.run(Action::Close);
+                "ok\n".into()
+            }
+        },
+        Some("windows") => serde_json::to_string(&wm.windows_info()).unwrap_or_default() + "\n",
+        Some("dock") => {
+            let edge = parts.next().unwrap_or("bottom").to_string();
+            let thick = parts.next().and_then(|n| n.parse().ok()).unwrap_or(72);
+            let len = parts.next().and_then(|n| n.parse().ok()).unwrap_or(400);
+            serde_json::to_string(&wm.dock_state(&edge, thick, len)).unwrap_or_default() + "\n"
         }
+        Some("activate") => match parts.next().and_then(|n| n.parse::<u64>().ok()) {
+            Some(id) => {
+                let toggle = parts.next() == Some("toggle");
+                if wm.activate_id(id, toggle) { "ok\n".into() } else { "error: no such window\n".into() }
+            }
+            None => "error: activate <id>\n".into(),
+        },
+        Some("game") => format!("{}\n", wm.game as u8),
         _ => "error: unknown command\n".into(),
     }
 }

@@ -3,6 +3,7 @@
 
 pub mod bar;
 pub mod connect;
+pub mod dock;
 pub mod files;
 pub mod greeter;
 pub mod lock;
@@ -229,7 +230,7 @@ pub fn panel_style(p: Palette, radius: f32) -> impl Fn(&Theme) -> container::Sty
     styled_panel(p, radius, popup_alpha(), false)
 }
 
-fn styled_panel(p: Palette, radius: f32, alpha: f32, shadow: bool) -> impl Fn(&Theme) -> container::Style {
+pub fn styled_panel(p: Palette, radius: f32, alpha: f32, shadow: bool) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(Background::Color(p.panel_alpha(alpha))),
         text_color: Some(p.text),

@@ -76,6 +76,14 @@ fn main() {
             sys::release_instance("widgets");
             r
         }
+        "dock" => {
+            if sys::already_running("dock") {
+                return;
+            }
+            let r = ui::dock::run();
+            sys::release_instance("dock");
+            r
+        }
         "panel" => ui::panel::run(),
         "search" => ui::search::run(),
         "music" => ui::music::run(),

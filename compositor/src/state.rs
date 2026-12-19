@@ -85,6 +85,8 @@ pub struct Wm {
     pub displays_dirty: bool,
     /// Where the bar, new windows and the lock screen go first.
     pub primary_output: Option<Output>,
+    /// Game mode is on (see dock.rs).
+    pub game: bool,
     /// Mice and touchpads (hardware mode), re-configured when settings change.
     pub input_devices: Vec<smithay::reexports::input::Device>,
 
@@ -179,6 +181,7 @@ impl Wm {
             display_config: crate::displays::load(),
             displays_dirty: false,
             primary_output: None,
+            game: false,
             session_lock_state,
             locked: false,
             lock_changed: None,

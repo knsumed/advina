@@ -22,6 +22,21 @@ pub struct AppInfo {
 
 thread_local! {
     static CACHE: RefCell<HashMap<String, AppInfo>> = RefCell::new(HashMap::new());
+    /// The icon theme chosen in Settings, looked in before the usual ones.
+    static THEME: RefCell<String> = RefCell::new("Mignon-pastel".into());
+}
+
+/// A new icon theme: forget the icons found so far.
+pub fn set_theme(name: &str) {
+    let changed = THEME.with(|t| {
+        let mut t = t.borrow_mut();
+        let changed = *t != name;
+        *t = name.to_string();
+        changed
+    });
+    if changed {
+        CACHE.with(|c| c.borrow_mut().clear());
+    }
 }
 
 /// The app id of a window: xdg app_id, or the X11 class.
@@ -193,9 +208,11 @@ fn find_icons(name: &str) -> Vec<PathBuf> {
     }
     let mut found = Vec::new();
     let sizes = ["scalable", "256x256", "128x128", "512x512", "96x96", "64x64", "48x48", "32x32"];
-    let themes = ["hicolor", "Adwaita", "breeze", "Papirus"];
+    let chosen = THEME.with(|t| t.borrow().clone());
+    let mut themes = vec![chosen.as_str()];
+    themes.extend(["hicolor", "Adwaita", "breeze", "Papirus"].into_iter().filter(|t| *t != chosen));
     for dir in data_dirs() {
-        for theme in themes {
+        for theme in themes.iter().copied() {
             for size in sizes {
                 for ext in ["svg", "png"] {
                     let f = dir.join(format!("icons/{theme}/{size}/apps/{name}.{ext}"));

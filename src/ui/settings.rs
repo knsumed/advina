@@ -30,15 +30,17 @@ enum Section {
     Desktop,
     Notifications,
     Privacy,
+    Dock,
 }
 
-const SECTIONS: [(Section, &str, &str); 13] = [
+const SECTIONS: [(Section, &str, &str); 14] = [
     (Section::Appearance, "Appearance", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 3v18"),
     (Section::Display, "Display", "M6 4h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM8 21h8M12 17v4"),
     (Section::Sound, "Sound", "M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"),
     (Section::Connections, "Connections", "M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"),
     (Section::Panel, "Panel", "M5 4h14a2 2 0 0 1 2 2v3H3V6a2 2 0 0 1 2-2zM3 13h18M3 17h12"),
     (Section::Desktop, "Desktop", "M4 5h16v11H4zM9 20h6M12 16v4"),
+    (Section::Dock, "Dock", "M3 17h18v3H3zM6 10h3v4H6zM10.5 8h3v6h-3zM15 11h3v3h-3z"),
     (Section::Notifications, "Notifications", "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20.5a2 2 0 0 0 4 0"),
     (Section::Keyboard, "Keyboard & mouse", "M4 7h16a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM7 11h.01M11 11h.01M15 11h.01M8 14h8"),
     (Section::Time, "Date & language", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3 2"),
@@ -76,6 +78,8 @@ struct Settings {
     p: Palette,
     thumbs: Vec<(String, String, image::Handle)>,
     fonts: Vec<String>,
+    /// Installed apps (for the dock and default apps).
+    apps: Vec<crate::apps::App>,
     // Live system state.
     volume: Option<(u8, bool)>,
     brightness: Option<u8>,
@@ -185,6 +189,10 @@ impl Facts {
 enum Msg {
     Section(Section),
     Set(&'static str, Val),
+    DockOn(bool),
+    /// Move a pinned app up (-1) or down (+1), or take it out.
+    PinMove(usize, i32),
+    Unpin(usize),
     Opacity(u8),
     WOpacity(u8),
     Speed(f64),
@@ -333,6 +341,7 @@ impl Settings {
             wifi: None,
             ssid: None,
             networks: Vec::new(),
+            apps: Vec::new(),
             devices: Vec::new(),
             bt_service: true,
             wifi_scanning: false,
@@ -357,7 +366,7 @@ impl Settings {
             ticks: 0,
         };
         s.place = s.cfg.weather_place.clone();
-        let load = bg(|| Loaded { thumbs: wallpaper_thumbs(), fonts: installed_fonts() }, |l| Msg::Loaded(Box::new(l)));
+        let load = bg(|| Loaded { thumbs: wallpaper_thumbs(), fonts: installed_fonts(), apps: crate::apps::installed() }, |l| Msg::Loaded(Box::new(l)));
         (s, Task::batch([load, read_sys()]))
     }
 
@@ -414,6 +423,7 @@ fn bg<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done: impl F
 pub struct Loaded {
     thumbs: Vec<(String, String, image::Handle)>,
     fonts: Vec<String>,
+    apps: Vec<crate::apps::App>,
 }
 
 /// The system state the pages show, read off the UI thread, all tools at once.
@@ -482,6 +492,28 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
             }
         }
         Msg::Set(key, v) => s.set(key, v),
+        Msg::DockOn(on) => {
+            s.set("dock", Val::Bool(on));
+            // The dock leaves by itself when turned off.
+            if on {
+                sys::spawn(&sys::self_exe(), &["dock"]);
+            }
+        }
+        Msg::PinMove(i, d) => {
+            let mut v = s.cfg.dock_pinned.clone();
+            let j = i as i32 + d;
+            if i < v.len() && j >= 0 && (j as usize) < v.len() {
+                v.swap(i, j as usize);
+                s.set("dock_pinned", Val::List(v));
+            }
+        }
+        Msg::Unpin(i) => {
+            let mut v = s.cfg.dock_pinned.clone();
+            if i < v.len() {
+                v.remove(i);
+                s.set("dock_pinned", Val::List(v));
+            }
+        }
         Msg::WPointer(pt) => {
             s.wpointer = pt;
             if let Some((i, grab, _)) = s.wdrag {
@@ -734,6 +766,7 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
         Msg::BtForget(mac) => return bg(move || crate::net::forget_device(&mac), |_| Msg::Refresh),
         Msg::Loaded(l) => {
             s.thumbs = l.thumbs;
+            s.apps = l.apps;
             if !l.fonts.is_empty() {
                 s.fonts = l.fonts;
             }
@@ -1603,6 +1636,60 @@ fn notifications(s: &Settings) -> Element<'_, Msg> {
     .into()
 }
 
+fn dock(s: &Settings) -> Element<'_, Msg> {
+    let p = s.p;
+    let on = s.cfg.dock;
+    let mut page = column![
+        title(p, "Dock"),
+        group(p, "Dock", vec![line(p, "Show the dock", Some("Pinned apps and open windows on an edge of the screen".into()), switch(p, on, Msg::DockOn))]),
+    ]
+    .spacing(22);
+    if !on {
+        return page.into();
+    }
+    page = page.push(group(p, "Place", vec![
+        line(
+            p,
+            "Position",
+            None,
+            segmented(p, &[("bottom", "Bottom"), ("left", "Left"), ("right", "Right")], &s.cfg.dock_position, |v| Msg::Set("dock_position", Val::Str(v.into()))),
+        ),
+        line(
+            p,
+            "Visibility",
+            Some(match s.cfg.dock_mode.as_str() {
+                "always" => "Always on screen; windows keep clear of it".into(),
+                "autohide" => "Hidden; shows when the mouse touches the edge".into(),
+                _ => "Hides when a window touches it; the edge brings it back".into(),
+            }),
+            segmented(p, &[("intellihide", "Smart"), ("always", "Always"), ("autohide", "Hidden")], &s.cfg.dock_mode, |v| Msg::Set("dock_mode", Val::Str(v.into()))),
+        ),
+    ]));
+    let pinned = &s.cfg.dock_pinned;
+    let mut rows: Vec<Element<Msg>> = Vec::new();
+    for (i, id) in pinned.iter().enumerate() {
+        let app = s.apps.iter().find(|a| &a.id == id);
+        let name = app.map(|a| a.name.clone()).unwrap_or_else(|| id.clone());
+        let pic: Element<Msg> = match app {
+            Some(a) => super::app_icon(a, 28.0),
+            None => super::app_badge(&name, 28.0),
+        };
+        let arrow = |label: &'static str, msg: Option<Msg>| small_button(p, label, false, msg);
+        let controls = row![
+            arrow("↑", (i > 0).then_some(Msg::PinMove(i, -1))),
+            arrow("↓", (i + 1 < pinned.len()).then_some(Msg::PinMove(i, 1))),
+            arrow("Remove", Some(Msg::Unpin(i))),
+        ]
+        .spacing(6);
+        rows.push(row![pic, text(name).size(15).color(p.text), Space::new().width(Length::Fill), controls].spacing(12).align_y(Alignment::Center).into());
+    }
+    if rows.is_empty() {
+        rows.push(text("Nothing pinned yet").size(13).color(p.muted).into());
+    }
+    rows.push(text("To pin an app: open search, right click the app, then Pin to dock.").size(12).color(p.muted).into());
+    page.push(group(p, "Pinned apps", rows)).into()
+}
+
 fn privacy(s: &Settings) -> Element<'_, Msg> {
     let p = s.p;
     let lock = match s.cfg.lock_after {
@@ -1681,6 +1768,7 @@ fn view(s: &Settings) -> Element<'_, Msg> {
         Section::Desktop => desktop(s),
         Section::Notifications => notifications(s),
         Section::Privacy => privacy(s),
+        Section::Dock => dock(s),
         Section::About => about_page(s),
     };
     let page = container(scrollable(container(page).padding([24, 32]).max_width(720)).height(Length::Fill)).width(Length::Fill);
