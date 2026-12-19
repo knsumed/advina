@@ -62,6 +62,9 @@ pub struct Config {
     pub location: bool,
     /// Apps may use the camera and microphone.
     pub camera_mic: bool,
+    /// Colours of the user's own ("#RRGGBB"), shown after the built-in ones.
+    pub custom_accents: Vec<String>,
+    pub custom_backgrounds: Vec<String>,
 }
 
 impl Default for Config {
@@ -95,6 +98,8 @@ impl Default for Config {
             lock_after: 5,
             location: true,
             camera_mic: true,
+            custom_accents: Vec::new(),
+            custom_backgrounds: Vec::new(),
         }
     }
 }
@@ -247,38 +252,108 @@ pub fn hex(s: &str) -> Color {
     Color::from_rgb8((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
-pub fn accent_hex(name: &str) -> &'static str {
-    match name {
+pub fn accent_hex(name: &str) -> String {
+    if let Some(c) = custom_hex(name) {
+        return c;
+    }
+    let named = match name {
         "sky" => "#9CC3E6",
         "mint" => "#A6D9B5",
         "lilac" => "#C7B2EE",
         "rose" => "#F0A9B9",
         "butter" => "#EBD48A",
         _ => "#E9B896",
-    }
+    };
+    named.to_string()
 }
 
-pub fn surfaces(name: &str) -> [&'static str; 4] {
-    match name {
+/// A colour from hue (0-360), saturation and lightness (0-100), as "#RRGGBB".
+pub fn hsl_hex(h: f32, s: f32, l: f32) -> String {
+    let (s, l) = (s / 100.0, l / 100.0);
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let hp = (h.rem_euclid(360.0)) / 60.0;
+    let x = c * (1.0 - (hp % 2.0 - 1.0).abs());
+    let (r, g, b) = match hp as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = l - c / 2.0;
+    let to = |v: f32| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8;
+    format!("#{:02X}{:02X}{:02X}", to(r), to(g), to(b))
+}
+
+/// Hue, saturation and lightness of "#RRGGBB" (None if it is not one).
+pub fn hex_hsl(text: &str) -> Option<(f32, f32, f32)> {
+    let h = custom_hex(text.trim())?;
+    let v = u32::from_str_radix(&h[1..], 16).ok()?;
+    let [r, g, b] = [(v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF].map(|c| c as f32 / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (max + min) / 2.0;
+    let d = max - min;
+    if d == 0.0 {
+        return Some((0.0, 0.0, l * 100.0));
+    }
+    let s = d / (1.0 - (2.0 * l - 1.0).abs());
+    let h = if max == r {
+        60.0 * ((g - b) / d).rem_euclid(6.0)
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    Some((h, s * 100.0, l * 100.0))
+}
+
+/// A colour of the user's own, written "#RRGGBB" in the config.
+pub fn custom_hex(name: &str) -> Option<String> {
+    let h = name.strip_prefix('#')?;
+    (h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit())).then(|| format!("#{}", h.to_ascii_uppercase()))
+}
+
+/// The four surface shades of a background of the user's own, from the
+/// shade shown on its swatch (kept dark so light text stays readable).
+fn custom_surfaces(base: &str) -> [String; 4] {
+    let v = u32::from_str_radix(&base[1..], 16).unwrap_or(0);
+    let mut rgb = [(v >> 16) as f32, ((v >> 8) & 0xFF) as f32, (v & 0xFF) as f32];
+    let max = rgb.iter().cloned().fold(0.0, f32::max);
+    if max > 72.0 {
+        rgb.iter_mut().for_each(|c| *c *= 72.0 / max);
+    }
+    [0.49, 0.75, 1.0, 1.48].map(|k| {
+        let c = rgb.map(|c| (c * k).round().clamp(0.0, 255.0) as u8);
+        format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
+    })
+}
+
+pub fn surfaces(name: &str) -> [String; 4] {
+    if let Some(c) = custom_hex(name) {
+        return custom_surfaces(&c);
+    }
+    let named: [&str; 4] = match name {
         "slate" => ["#141A22", "#1F2833", "#2C3846", "#4A5A6E"],
         "forest" => ["#141C17", "#1F2B23", "#2C3B31", "#4A5E50"],
         "plum" => ["#1C1621", "#2A2131", "#392E43", "#594A66"],
         "wine" => ["#211517", "#312022", "#432C2F", "#64474B"],
         "graphite" => ["#161616", "#242424", "#333333", "#525252"],
         _ => ["#1E1916", "#2E2622", "#3D332E", "#5A4D46"],
-    }
+    };
+    named.map(String::from)
 }
 
 impl Palette {
     pub fn from_config(c: &Config) -> Self {
         let s = surfaces(&c.background);
         Palette {
-            s0: hex(s[0]),
-            s1: hex(s[1]),
-            s2: hex(s[2]),
-            s3: hex(s[3]),
-            panel: hex(s[0]),
-            accent: hex(accent_hex(&c.accent)),
+            s0: hex(&s[0]),
+            s1: hex(&s[1]),
+            s2: hex(&s[2]),
+            s3: hex(&s[3]),
+            panel: hex(&s[0]),
+            accent: hex(&accent_hex(&c.accent)),
             text: hex("#F3EAE4"),
             muted: hex("#B3A398"),
         }
@@ -297,6 +372,19 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_colours() {
+        assert_eq!(accent_hex("#a1b2c3"), "#A1B2C3");
+        assert_eq!(accent_hex("#zz"), "#E9B896");
+        assert_eq!(hsl_hex(0.0, 100.0, 50.0), "#FF0000");
+        let (h, s, l) = hex_hsl("#E9B896").unwrap();
+        assert_eq!(hsl_hex(h, s, l), "#E9B896");
+        // A light background is darkened so text stays readable.
+        let sf = surfaces("#FFFFFF");
+        assert_eq!(sf[2], "#484848");
+        assert_eq!(surfaces("brown")[2], "#3D332E");
+    }
 
     #[test]
     fn unknown_names_fall_back_to_defaults() {

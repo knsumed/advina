@@ -124,6 +124,9 @@ struct Files {
     width: f32,
     height: f32,
     ticks: u32,
+    /// Opened to choose a picture (`advina files --pick-image`): only folders
+    /// and pictures show, and the chosen path is printed.
+    pick: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -149,6 +152,9 @@ enum Msg {
     Key(iced::keyboard::Event),
     Resized(Size),
     Dismiss,
+    /// Pick mode: use the selected picture, or give up.
+    Choose,
+    Cancel,
     Tick,
 }
 
@@ -266,7 +272,7 @@ fn place_glyph(name: &str) -> &'static str {
 }
 
 impl Files {
-    fn new(start: PathBuf) -> (Self, Task<Msg>) {
+    fn new(start: PathBuf, pick: bool) -> (Self, Task<Msg>) {
         let cfg = Config::load();
         let mut s = Files {
             p: Palette::from_config(&cfg),
@@ -297,6 +303,7 @@ impl Files {
             width: 1000.0,
             height: 660.0,
             ticks: 0,
+            pick,
         };
         s.load();
         (s, Task::none())
@@ -365,7 +372,11 @@ impl Files {
     /// What is shown: the folder, filtered by the search words.
     fn visible(&self) -> Vec<&Entry> {
         let q = self.query.trim().to_lowercase();
-        self.entries.iter().filter(|e| q.is_empty() || e.name.to_lowercase().contains(&q)).collect()
+        self.entries
+            .iter()
+            .filter(|e| q.is_empty() || e.name.to_lowercase().contains(&q))
+            .filter(|e| !self.pick || e.is_dir || files::can_preview(e))
+            .collect()
     }
 
     fn is_selected(&self, p: &Path) -> bool {
@@ -377,6 +388,23 @@ impl Files {
             let p = e.path.clone();
             self.selected = vec![p];
             self.anchor = Some(i);
+        }
+    }
+
+    /// The picture chosen in pick mode: one selected picture.
+    fn picked(&self) -> Option<PathBuf> {
+        let [one] = self.selected.as_slice() else { return None };
+        self.entries.iter().find(|e| &e.path == one && !e.is_dir && files::can_preview(e)).map(|e| e.path.clone())
+    }
+
+    /// Print the chosen picture for whoever asked, and close.
+    fn choose(&self) -> Task<Msg> {
+        match self.picked() {
+            Some(p) => {
+                println!("{}", p.display());
+                iced::exit()
+            }
+            None => Task::none(),
         }
     }
 
@@ -414,6 +442,7 @@ impl Files {
         let sel = self.selected.clone();
         let count = |n: usize, one: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") };
         match a {
+            Act::Open if self.pick && self.picked().is_some() => return self.choose(),
             Act::Open => {
                 if let Some(p) = sel.first() {
                     let is_dir = p.is_dir();
@@ -709,9 +738,15 @@ impl Files {
             Msg::Open(i) => {
                 if let Some(e) = self.visible().get(i) {
                     let (p, d) = (e.path.clone(), e.is_dir);
+                    if self.pick && !d {
+                        self.selected = vec![p];
+                        return self.choose();
+                    }
                     self.open_entry(p, d);
                 }
             }
+            Msg::Choose => return self.choose(),
+            Msg::Cancel => return iced::exit(),
             Msg::ClickEmpty => {
                 self.menu = None;
                 if !self.mods.command() && !self.mods.shift() {
@@ -1066,6 +1101,22 @@ fn status<'a>(s: &Files) -> Element<'a, Msg> {
             .into()
     };
     let mut right = row![].spacing(6);
+    if s.pick {
+        let ok = s.picked().is_some();
+        let mut choose = button(row![icon(glyph::OPEN, p.s1, 15.0), text("Use as wallpaper").size(13)].spacing(7).align_y(Alignment::Center))
+            .padding([7, 14])
+            .style(pill(p, true, p.s1, 16.0));
+        if ok {
+            choose = choose.on_press(Msg::Choose);
+        }
+        let cancel = button(text("Cancel").size(13)).padding([7, 14]).style(pill(p, false, p.s1, 16.0)).on_press(Msg::Cancel);
+        let hint = if ok { info } else { "Choose a picture (PNG, JPEG, WebP)".to_string() };
+        return container(row![text(hint).size(12).color(p.muted).width(Length::Fill), cancel, choose].spacing(10).align_y(Alignment::Center))
+            .padding([8, 14])
+            .height(50)
+            .align_y(Alignment::Center)
+            .into();
+    }
     let trash = s.in_trash();
     if trash {
         if !s.selected.is_empty() {
@@ -1295,6 +1346,17 @@ fn start_dir(arg: Option<String>) -> PathBuf {
 }
 
 pub fn run(arg: Option<String>) -> iced::Result {
+    run_with(arg, false)
+}
+
+/// Choose a picture: its path is printed on stdout (nothing if cancelled).
+pub fn run_pick() -> iced::Result {
+    let home = files::home();
+    let start = files::places().into_iter().find(|(n, _)| *n == "Pictures").map(|(_, p)| p).filter(|p| p.is_dir()).unwrap_or(home);
+    run_with(Some(start.to_string_lossy().into_owned()), true)
+}
+
+fn run_with(arg: Option<String>, pick: bool) -> iced::Result {
     let cfg = Config::load();
     let font = Font::with_name(Box::leak(cfg.font.clone().into_boxed_str()));
     let start = start_dir(arg);
@@ -1304,9 +1366,11 @@ pub fn run(arg: Option<String>) -> iced::Result {
         platform_specific: iced::window::settings::PlatformSpecific { application_id: "advina-files".into(), ..Default::default() },
         ..Default::default()
     };
-    iced::application(move || Files::new(start.clone()), Files::update, view)
+    iced::application(move || Files::new(start.clone(), pick), Files::update, view)
         .title(|s: &Files| {
-            if s.cwd == files::home() {
+            if s.pick {
+                "Choose a wallpaper".into()
+            } else if s.cwd == files::home() {
                 "Home".into()
             } else if s.cwd == files::trash_dir().join("files") {
                 "Trash".into()

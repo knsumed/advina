@@ -17,6 +17,7 @@ const NAME: &str = "wallpapers";
 const THUMB: (u32, u32) = (560, 340);
 const STAR: &str = "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z";
 const SHUFFLE: &str = "M16 4h4v4M4 20L20 4M20 16v4h-4M15 15l5 5M4 4l5 5";
+const PLUS: &str = "M12 5v14M5 12h14";
 const CLOSE: &str = "M6 6l12 12M18 6L6 18";
 
 struct Picker {
@@ -39,6 +40,8 @@ enum Msg {
     Filter(&'static str),
     Fav,
     Shuffle,
+    /// Add a picture of your own (closes the picker while you choose).
+    Add,
     Close,
     Frame,
     Thumb(usize, Option<(image::Handle, &'static str)>),
@@ -132,6 +135,10 @@ fn update(s: &mut Picker, m: Msg) -> Task<Msg> {
                 s.apply(s.all[vis[n as usize % vis.len()]].id.clone());
             }
         }
+        Msg::Add => {
+            sys::spawn(&sys::self_exe(), &["add-wallpaper"]);
+            sys::quit(NAME);
+        }
         Msg::Close => sys::quit(NAME),
         Msg::Frame => {
             let target = s.selected() as f32;
@@ -220,6 +227,7 @@ fn view(s: &Picker) -> Element<'_, Msg> {
             name,
             round_button(icon_filled(STAR, star_color, 16.0).into(), is_fav, p, Msg::Fav),
             round_button(icon(SHUFFLE, p.text, 16.0).into(), false, p, Msg::Shuffle),
+            round_button(icon(PLUS, p.text, 16.0).into(), false, p, Msg::Add),
             sep(),
             dots,
             sep(),
@@ -294,7 +302,7 @@ fn view(s: &Picker) -> Element<'_, Msg> {
         }
     });
 
-    let hint = text("Click a wallpaper to apply it · scroll to browse · Esc to close").size(14).color(p.text);
+    let hint = text("Click a wallpaper to apply it · + adds your own · scroll to browse · Esc to close").size(14).color(p.text);
     let content = column![
         Space::new().height(Length::FillPortion(1)),
         container(toolbar).center_x(Length::Fill),

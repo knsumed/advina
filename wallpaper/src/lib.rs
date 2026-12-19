@@ -134,6 +134,39 @@ pub fn user_dirs() -> Vec<PathBuf> {
     vec![data.join("advina/wallpapers"), home.join("Pictures/Wallpapers")]
 }
 
+/// Copy a picture of the user's into `~/.local/share/advina/wallpapers` (if
+/// it is not already in one of the user's wallpaper folders) and return the
+/// id to put in the config: its path.
+pub fn import(src: &Path) -> std::io::Result<String> {
+    if !is_picture(src) || !src.is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a PNG, JPEG or WebP picture"));
+    }
+    let dirs = user_dirs();
+    if dirs.iter().any(|d| src.parent() == Some(d.as_path())) {
+        return Ok(src.to_string_lossy().into_owned());
+    }
+    let dir = &dirs[0];
+    std::fs::create_dir_all(dir)?;
+    let name = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "picture.png".into());
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) => (s.to_string(), format!(".{e}")),
+        None => (name.clone(), String::new()),
+    };
+    let size = std::fs::metadata(src)?.len();
+    let mut dest = dir.join(&name);
+    let mut n = 2;
+    while dest.exists() {
+        // Already imported: the same file is there.
+        if std::fs::metadata(&dest).map(|m| m.len()).ok() == Some(size) {
+            return Ok(dest.to_string_lossy().into_owned());
+        }
+        dest = dir.join(format!("{stem} ({n}){ext}"));
+        n += 1;
+    }
+    std::fs::copy(src, &dest)?;
+    Ok(dest.to_string_lossy().into_owned())
+}
+
 fn is_picture(p: &Path) -> bool {
     matches!(
         p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(),
@@ -291,6 +324,22 @@ mod tests {
     fn old_landscape_ids_move_to_a_colour() {
         assert_eq!(find("glacier").id, "advina-glacier");
         assert_eq!(find("cocoa").id, DEFAULT);
+    }
+
+    #[test]
+    fn import_copies_once() {
+        let tmp = std::env::temp_dir().join(format!("advina-wp-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("src")).unwrap();
+        std::env::set_var("XDG_DATA_HOME", tmp.join("data"));
+        let pic = tmp.join("src/my cat.png");
+        std::fs::write(&pic, b"not really a png").unwrap();
+        let a = import(&pic).unwrap();
+        assert!(a.ends_with("advina/wallpapers/my cat.png"), "{a}");
+        assert_eq!(import(&pic).unwrap(), a);
+        assert_eq!(import(Path::new(&a)).unwrap(), a);
+        assert!(import(&tmp.join("src/notes.txt")).is_err());
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

@@ -65,6 +65,13 @@ fn main() {
         "music" => ui::music::run(),
         "power" => ui::power::run(),
         "wallpapers" => ui::wallpapers::run(),
+        "add-wallpaper" => {
+            // From the picker's +: choose, then show the picker again with it.
+            if sys::add_wallpaper().is_some() {
+                sys::open_popup("wallpapers");
+            }
+            Ok(())
+        }
         "menu" => {
             let arg = |n: usize| std::env::args().nth(n).and_then(|v| v.parse::<f32>().ok()).unwrap_or(40.0);
             ui::menu::run(arg(2), arg(3))
@@ -91,7 +98,9 @@ fn main() {
         }
         "files" => {
             // Several Files windows may be open at once.
-            if let Err(e) = ui::files::run(std::env::args().nth(2)) {
+            let arg = std::env::args().nth(2);
+            let r = if arg.as_deref() == Some("--pick-image") { ui::files::run_pick() } else { ui::files::run(arg) };
+            if let Err(e) = r {
                 eprintln!("advina files: {e}");
                 std::process::exit(1);
             }

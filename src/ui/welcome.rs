@@ -158,8 +158,8 @@ fn page(s: &Welcome) -> Element<'_, Msg> {
         }
         2 => column![
             heading(p, "Colours", "An accent for buttons and borders, a background for panels and title bars."),
-            row(ACCENTS.iter().map(|&(id, label)| swatch(p, hex(accent_hex(id)), s.cfg.accent == id, label, Msg::Set("accent", Val::Str(id.into()))))).spacing(6),
-            row(SURFACES.iter().map(|&(id, label)| swatch(p, hex(surfaces(id)[2]), s.cfg.background == id, label, Msg::Set("background", Val::Str(id.into()))))).spacing(6),
+            row(ACCENTS.iter().map(|&(id, label)| swatch(p, hex(&accent_hex(id)), s.cfg.accent == id, label, Msg::Set("accent", Val::Str(id.into()))))).spacing(6),
+            row(SURFACES.iter().map(|&(id, label)| swatch(p, hex(&surfaces(id)[2]), s.cfg.background == id, label, Msg::Set("background", Val::Str(id.into()))))).spacing(6),
         ]
         .spacing(24)
         .align_x(Alignment::Center)

@@ -347,6 +347,20 @@ pub fn self_exe() -> String {
         .unwrap_or_else(|_| "advina".into())
 }
 
+/// Let the user choose a picture (Files in pick mode), copy it to their
+/// wallpapers and use it. Returns its id, or None if cancelled. Blocks until
+/// the Files window closes.
+pub fn add_wallpaper() -> Option<String> {
+    let out = std::process::Command::new(self_exe()).args(["files", "--pick-image"]).stderr(std::process::Stdio::null()).output().ok()?;
+    let chosen = String::from_utf8_lossy(&out.stdout).lines().last()?.trim().to_string();
+    if chosen.is_empty() {
+        return None;
+    }
+    let id = advina_wallpaper::import(std::path::Path::new(&chosen)).ok()?;
+    crate::theme::Config::set("wallpaper", id.as_str());
+    Some(id)
+}
+
 pub fn open_popup(name: &str) {
     spawn(&self_exe(), &[name]);
 }

@@ -5,8 +5,8 @@
 
 use super::{icon, pill};
 use crate::sys;
-use crate::theme::{accent_hex, bar_item_label, hex, surfaces, Config, Palette, BAR_END, BAR_START};
-use iced::widget::{button, column, container, image, pick_list, row, scrollable, slider, text, text_input, toggler, Space};
+use crate::theme::{accent_hex, bar_item_label, custom_hex, hex, hex_hsl, hsl_hex, surfaces, Config, Palette, BAR_END, BAR_START};
+use iced::widget::{button, column, container, image, mouse_area, pick_list, row, scrollable, slider, text, text_input, toggler, Space};
 use iced::{Alignment, Background, Border, Color, ContentFit, Element, Font, Length, Subscription, Task, Theme};
 use std::time::Duration;
 
@@ -99,7 +99,30 @@ struct Settings {
     full_name: Option<String>,
     new_login: String,
     new_full: String,
+    /// The colour being made with the + swatch.
+    colour: Option<ColourEdit>,
     ticks: u32,
+}
+
+/// A colour of your own being made: for "accent" or "background".
+#[derive(Debug, Clone)]
+struct ColourEdit {
+    key: &'static str,
+    h: f32,
+    s: f32,
+    l: f32,
+    hex: String,
+}
+
+impl ColourEdit {
+    fn new(key: &'static str) -> Self {
+        let (h, s, l) = if key == "accent" { (330.0, 70.0, 82.0) } else { (20.0, 25.0, 22.0) };
+        ColourEdit { key, h, s, l, hex: hsl_hex(h, s, l) }
+    }
+
+    fn sync(&mut self) {
+        self.hex = hsl_hex(self.h, self.s, self.l);
+    }
 }
 
 /// What the system pages show (read without a password).
@@ -181,7 +204,30 @@ enum Msg {
     NewLogin(String),
     NewFull(String),
     AddUser,
+    /// Open (Some) or close the colour maker for "accent" / "background".
+    NewColour(Option<&'static str>),
+    Hue(u8),
+    Sat(u8),
+    Light(u8),
+    HexInput(String),
+    SaveColour,
+    /// Forget a colour of your own (right-click on it).
+    ForgetColour(&'static str, String),
+    /// Choose a picture of your own for the desktop.
+    AddWallpaper,
+    WallpaperAdded(Option<String>),
     Tick,
+}
+
+fn wallpaper_thumbs() -> Vec<(String, String, image::Handle)> {
+    advina_wallpaper::list()
+        .into_iter()
+        .take(40)
+        .filter_map(|w| {
+            let pic = advina_wallpaper::render(&w, 192, 120)?;
+            Some((w.id, w.name, image::Handle::from_rgba(pic.width, pic.height, pic.rgba)))
+        })
+        .collect()
 }
 
 fn read(cmd: &str, args: &[&str]) -> Option<String> {
@@ -231,14 +277,7 @@ fn about() -> Vec<(&'static str, String)> {
 impl Settings {
     fn new() -> Self {
         let cfg = Config::load();
-        let thumbs = advina_wallpaper::list()
-            .into_iter()
-            .take(24)
-            .filter_map(|w| {
-                let pic = advina_wallpaper::render(&w, 192, 120)?;
-                Some((w.id, w.name, image::Handle::from_rgba(pic.width, pic.height, pic.rgba)))
-            })
-            .collect();
+        let thumbs = wallpaper_thumbs();
         let mut s = Settings {
             section: Section::Appearance,
             p: Palette::from_config(&cfg),
@@ -264,6 +303,7 @@ impl Settings {
             full_name: None,
             new_login: String::new(),
             new_full: String::new(),
+            colour: None,
             ticks: 0,
         };
         s.place = s.cfg.weather_place.clone();
@@ -305,6 +345,78 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
             }
         }
         Msg::Set(key, v) => s.set(key, v),
+        Msg::AddWallpaper => {
+            return Task::perform(
+                async {
+                    let (tx, rx) = iced::futures::channel::oneshot::channel();
+                    std::thread::spawn(move || {
+                        let _ = tx.send(sys::add_wallpaper());
+                    });
+                    rx.await.ok().flatten()
+                },
+                Msg::WallpaperAdded,
+            )
+        }
+        Msg::WallpaperAdded(id) => {
+            if id.is_some() {
+                s.thumbs = wallpaper_thumbs();
+                s.cfg = Config::load();
+                s.p = Palette::from_config(&s.cfg);
+            }
+        }
+        Msg::NewColour(k) => s.colour = k.map(ColourEdit::new),
+        Msg::Hue(v) => {
+            if let Some(c) = &mut s.colour {
+                c.h = v as f32 * 2.0;
+                c.sync();
+            }
+        }
+        Msg::Sat(v) => {
+            if let Some(c) = &mut s.colour {
+                c.s = v as f32;
+                c.sync();
+            }
+        }
+        Msg::Light(v) => {
+            if let Some(c) = &mut s.colour {
+                c.l = v as f32;
+                c.sync();
+            }
+        }
+        Msg::HexInput(t) => {
+            if let Some(c) = &mut s.colour {
+                if let Some((h, sat, l)) = hex_hsl(&t) {
+                    (c.h, c.s, c.l) = (h, sat, l);
+                }
+                c.hex = t;
+            }
+        }
+        Msg::SaveColour => {
+            if let Some(c) = s.colour.take() {
+                if let Some(hexv) = custom_hex(c.hex.trim()) {
+                    let list_key = if c.key == "accent" { "custom_accents" } else { "custom_backgrounds" };
+                    let mut list = if c.key == "accent" { s.cfg.custom_accents.clone() } else { s.cfg.custom_backgrounds.clone() };
+                    list.retain(|x| !x.eq_ignore_ascii_case(&hexv));
+                    list.push(hexv.clone());
+                    // Keep the last eight.
+                    let extra = list.len().saturating_sub(8);
+                    list.drain(..extra);
+                    Config::set(list_key, Val::List(list));
+                    s.set(c.key, Val::Str(hexv));
+                }
+            }
+        }
+        Msg::ForgetColour(key, hexv) => {
+            let list_key = if key == "accent" { "custom_accents" } else { "custom_backgrounds" };
+            let mut list = if key == "accent" { s.cfg.custom_accents.clone() } else { s.cfg.custom_backgrounds.clone() };
+            list.retain(|x| x != &hexv);
+            Config::set(list_key, Val::List(list));
+            if (if key == "accent" { &s.cfg.accent } else { &s.cfg.background }) == &hexv {
+                s.set(key, Val::Str((if key == "accent" { "peach" } else { "brown" }).into()));
+            } else {
+                s.set(key, Val::Str(if key == "accent" { s.cfg.accent.clone() } else { s.cfg.background.clone() }));
+            }
+        }
         Msg::Opacity(v) => {
             // The bar follows while dragging.
             s.opacity = v;
@@ -536,12 +648,82 @@ pub fn swatch<'a, M: Clone + 'a>(p: Palette, fill: Color, on: bool, label: &'sta
         .into()
 }
 
+/// Swatches, `per` on a line.
+fn wrap_row<'a>(items: Vec<Element<'a, Msg>>, per: usize) -> Element<'a, Msg> {
+    let mut col = column![].spacing(6).align_x(Alignment::End);
+    let mut it = items.into_iter().peekable();
+    while it.peek().is_some() {
+        col = col.push(row(it.by_ref().take(per)).spacing(2));
+    }
+    col.into()
+}
+
+/// A colour of your own: click to use it, right-click to forget it.
+fn own_swatch<'a>(p: Palette, fill: Color, on: bool, key: &'static str, value: &str) -> Element<'a, Msg> {
+    mouse_area(swatch(p, fill, on, "Mine", Msg::Set(key, Val::Str(value.to_string())))).on_right_press(Msg::ForgetColour(key, value.to_string())).into()
+}
+
+/// The + at the end of a colour row.
+fn plus_swatch<'a>(p: Palette, open: bool, key: &'static str) -> Element<'a, Msg> {
+    let dot = container(icon("M12 6v12M6 12h12", if open { p.s1 } else { p.text }, 16.0)).center(30).style(super::card(if open { p.accent } else { p.s3 }, 15.0));
+    let ring = container(dot).padding(3);
+    let msg = if open { Msg::NewColour(None) } else { Msg::NewColour(Some(key)) };
+    column![button(ring).padding(0).style(|_, _| button::Style::default()).on_press(msg), text("Add").size(11).color(p.muted)]
+        .spacing(4)
+        .align_x(Alignment::Center)
+        .width(56)
+        .into()
+}
+
+/// Make a colour: hue, saturation, lightness or a #RRGGBB code.
+fn colour_maker<'a>(p: Palette, c: &ColourEdit) -> Element<'a, Msg> {
+    let ok = custom_hex(c.hex.trim()).is_some();
+    let shown = if ok { hex(&c.hex) } else { hex(&hsl_hex(c.h, c.s, c.l)) };
+    // A background is shown as the panels will be (kept dark).
+    let fill = if c.key == "background" && ok { hex(&surfaces(c.hex.trim())[2]) } else { shown };
+    let preview = container(Space::new().width(64).height(64)).style(super::card(fill, 32.0));
+    let label = |t: &'static str| text(t).size(12).color(p.muted).width(84);
+    let sliders = column![
+        row![label("Hue"), bar_slider(p, 0..=180u8, (c.h / 2.0).round() as u8, Msg::Hue)].align_y(Alignment::Center),
+        row![label("Saturation"), bar_slider(p, 0..=100u8, c.s.round() as u8, Msg::Sat)].align_y(Alignment::Center),
+        row![label("Lightness"), bar_slider(p, 0..=100u8, c.l.round() as u8, Msg::Light)].align_y(Alignment::Center),
+    ]
+    .spacing(4);
+    let code = text_input("#RRGGBB", &c.hex).on_input(Msg::HexInput).on_submit(Msg::SaveColour).size(14).width(110).padding([6, 10]);
+    let mut save = button(text("Add colour").size(13)).padding([8, 14]).style(pill(p, true, p.s2, 16.0));
+    if ok {
+        save = save.on_press(Msg::SaveColour);
+    }
+    let cancel = button(text("Cancel").size(13)).padding([8, 14]).style(pill(p, false, p.s2, 16.0)).on_press(Msg::NewColour(None));
+    let note = if c.key == "background" { "Panels stay dark so text is easy to read." } else { "Right-click a colour of yours to remove it." };
+    container(
+        column![
+            row![preview, sliders].spacing(20).align_y(Alignment::Center),
+            row![code, text(note).size(11).color(p.muted).width(Length::Fill), cancel, save].spacing(10).align_y(Alignment::Center),
+        ]
+        .spacing(12),
+    )
+    .padding(14)
+    .style(super::card(p.s2, 18.0))
+    .into()
+}
+
 // ---------------------------------------------------------------- pages
 
 fn appearance(s: &Settings) -> Element<'_, Msg> {
     let p = s.p;
-    let accents = row(ACCENTS.iter().map(|&(id, label)| swatch(p, hex(accent_hex(id)), s.cfg.accent == id, label, Msg::Set("accent", Val::Str(id.into())))));
-    let backgrounds = row(SURFACES.iter().map(|&(id, label)| swatch(p, hex(surfaces(id)[2]), s.cfg.background == id, label, Msg::Set("background", Val::Str(id.into())))));
+    let mut accents: Vec<Element<Msg>> = ACCENTS.iter().map(|&(id, label)| swatch(p, hex(&accent_hex(id)), s.cfg.accent == id, label, Msg::Set("accent", Val::Str(id.into())))).collect();
+    for c in &s.cfg.custom_accents {
+        accents.push(own_swatch(p, hex(&accent_hex(c)), s.cfg.accent.eq_ignore_ascii_case(c), "accent", c));
+    }
+    accents.push(plus_swatch(p, s.colour.as_ref().is_some_and(|c| c.key == "accent"), "accent"));
+    let mut backgrounds: Vec<Element<Msg>> = SURFACES.iter().map(|&(id, label)| swatch(p, hex(&surfaces(id)[2]), s.cfg.background == id, label, Msg::Set("background", Val::Str(id.into())))).collect();
+    for c in &s.cfg.custom_backgrounds {
+        backgrounds.push(own_swatch(p, hex(&surfaces(c)[2]), s.cfg.background.eq_ignore_ascii_case(c), "background", c));
+    }
+    backgrounds.push(plus_swatch(p, s.colour.as_ref().is_some_and(|c| c.key == "background"), "background"));
+    let accents = wrap_row(accents, 8);
+    let backgrounds = wrap_row(backgrounds, 8);
 
     let current = advina_wallpaper::find(&s.cfg.wallpaper).id;
     let thumbs: Vec<Element<Msg>> = s
@@ -561,6 +743,20 @@ fn appearance(s: &Settings) -> Element<'_, Msg> {
             column![framed, text(name.clone()).size(11).color(p.muted)].spacing(4).align_x(Alignment::Center).into()
         })
         .collect();
+    let mut thumbs = thumbs;
+    let plus = container(column![icon("M12 5v14M5 12h14", p.text, 22.0), text("Your own").size(12).color(p.muted)].spacing(6).align_x(Alignment::Center))
+        .center_x(132)
+        .center_y(82)
+        .style(super::card(p.s2, 12.0));
+    thumbs.push(
+        column![
+            button(plus).padding(3).style(|_, _| button::Style::default()).on_press(Msg::AddWallpaper),
+            text("Add").size(11).color(p.muted),
+        ]
+        .spacing(4)
+        .align_x(Alignment::Center)
+        .into(),
+    );
     let mut grid = column![].spacing(10);
     let mut it = thumbs.into_iter().peekable();
     while it.peek().is_some() {
@@ -572,10 +768,17 @@ fn appearance(s: &Settings) -> Element<'_, Msg> {
 
     column![
         title(p, "Appearance"),
-        group(p, "Colours", vec![
-            line(p, "Accent colour", None, accents.spacing(2).into()),
-            line(p, "Background colour", None, backgrounds.spacing(2).into()),
-        ]),
+        group(p, "Colours", {
+            let mut lines = vec![line(p, "Accent colour", None, accents)];
+            if let Some(c) = s.colour.as_ref().filter(|c| c.key == "accent") {
+                lines.push(colour_maker(p, c));
+            }
+            lines.push(line(p, "Background colour", None, backgrounds));
+            if let Some(c) = s.colour.as_ref().filter(|c| c.key == "background") {
+                lines.push(colour_maker(p, c));
+            }
+            lines
+        }),
         group(p, "Wallpaper", vec![grid.into(), row![Space::new().width(Length::Fill), more].padding([8, 0]).into()]),
         group(p, "Text", vec![line(p, "Font", Some("Used after the next login".into()), font.into())]),
     ]

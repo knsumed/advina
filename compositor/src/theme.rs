@@ -82,26 +82,55 @@ fn hex(s: &str) -> Rgba {
     [(v >> 16) as u8, (v >> 8) as u8, v as u8, 255]
 }
 
-fn accent_hex(name: &str) -> &'static str {
-    match name {
+fn accent_hex(name: &str) -> String {
+    if let Some(c) = custom_hex(name) {
+        return c;
+    }
+    let named = match name {
         "sky" => "#9CC3E6",
         "mint" => "#A6D9B5",
         "lilac" => "#C7B2EE",
         "rose" => "#F0A9B9",
         "butter" => "#EBD48A",
         _ => "#E9B896",
-    }
+    };
+    named.to_string()
 }
 
-fn surfaces(name: &str) -> [&'static str; 4] {
-    match name {
+/// A colour of the user's own, written "#RRGGBB" in the config.
+fn custom_hex(name: &str) -> Option<String> {
+    let h = name.strip_prefix('#')?;
+    (h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit())).then(|| format!("#{}", h.to_ascii_uppercase()))
+}
+
+/// The four surface shades of a background of the user's own, from the
+/// shade shown on its swatch (kept dark so light text stays readable).
+fn custom_surfaces(base: &str) -> [String; 4] {
+    let v = u32::from_str_radix(&base[1..], 16).unwrap_or(0);
+    let mut rgb = [(v >> 16) as f32, ((v >> 8) & 0xFF) as f32, (v & 0xFF) as f32];
+    let max = rgb.iter().cloned().fold(0.0, f32::max);
+    if max > 72.0 {
+        rgb.iter_mut().for_each(|c| *c *= 72.0 / max);
+    }
+    [0.49, 0.75, 1.0, 1.48].map(|k| {
+        let c = rgb.map(|c| (c * k).round().clamp(0.0, 255.0) as u8);
+        format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
+    })
+}
+
+fn surfaces(name: &str) -> [String; 4] {
+    if let Some(c) = custom_hex(name) {
+        return custom_surfaces(&c);
+    }
+    let named: [&str; 4] = match name {
         "slate" => ["#141A22", "#1F2833", "#2C3846", "#4A5A6E"],
         "forest" => ["#141C17", "#1F2B23", "#2C3B31", "#4A5E50"],
         "plum" => ["#1C1621", "#2A2131", "#392E43", "#594A66"],
         "wine" => ["#211517", "#312022", "#432C2F", "#64474B"],
         "graphite" => ["#161616", "#242424", "#333333", "#525252"],
         _ => ["#1E1916", "#2E2622", "#3D332E", "#5A4D46"],
-    }
+    };
+    named.map(String::from)
 }
 
 /// ~/.config/advina/config.toml
@@ -119,10 +148,10 @@ impl Theme {
         let cfg: Config = std::fs::read_to_string(path).ok().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default();
         let s = surfaces(&cfg.background);
         Theme {
-            s0: hex(s[0]),
-            s1: hex(s[1]),
-            s2: hex(s[2]),
-            accent: hex(accent_hex(&cfg.accent)),
+            s0: hex(&s[0]),
+            s1: hex(&s[1]),
+            s2: hex(&s[2]),
+            accent: hex(&accent_hex(&cfg.accent)),
             text: hex("#F3EAE4"),
             muted: hex("#B3A398"),
             font: cfg.font,
