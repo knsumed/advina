@@ -390,7 +390,7 @@ impl Wm {
     pub fn toggle_fullscreen(&mut self) {
         let Some(w) = self.focused_window() else { return };
         let Some(key) = w.wl_surface().map(|s| s.into_owned()) else { return };
-        let Some(output) = self.output() else { return };
+        let Some(output) = self.output_of(&w) else { return };
         let Some(geo) = self.space.output_geometry(&output) else { return };
         if crate::render::is_fullscreen(&w) {
             let restore = RESTORE.with(|r| r.borrow_mut().remove(&key));
@@ -410,7 +410,7 @@ impl Wm {
     pub fn toggle_maximize(&mut self) {
         let Some(w) = self.focused_window() else { return };
         let Some(key) = w.wl_surface().map(|s| s.into_owned()) else { return };
-        let area = self.usable_area();
+        let area = self.window_area(&w);
         if crate::render::is_maximized(&w) {
             let restore = RESTORE.with(|r| r.borrow_mut().remove(&key));
             let loc = restore.map(|r| r.loc).unwrap_or(area.loc + Point::<i32, Logical>::from((40, 40)));
@@ -434,7 +434,7 @@ impl Wm {
         if crate::render::is_fullscreen(&w) {
             return;
         }
-        let area = self.usable_area();
+        let area = self.window_area(&w);
         let loc = self.space.element_location(&w).unwrap_or_default();
         if crate::render::is_maximized(&w) {
             set_window_state(&w, WindowState::Maximized, false, None, loc);
@@ -501,7 +501,7 @@ impl Wm {
         if crate::render::is_maximized(&w) || crate::render::is_fullscreen(&w) {
             return;
         }
-        let area = self.usable_area();
+        let area = self.window_area(&w);
         let size = w.geometry().size;
         let title = if crate::deco::has_titlebar(&w) { crate::deco::TITLE_H } else { 0 };
         let x = area.loc.x + (area.size.w - size.w) / 2;
@@ -513,9 +513,15 @@ impl Wm {
         self.space.map_element(w.clone(), loc, true);
     }
 
+    /// The usable part of the screen a window is on.
+    fn window_area(&self, w: &Window) -> Rectangle<i32, Logical> {
+        self.output_of(w).map(|o| self.usable_area_on(&o)).unwrap_or_else(|| self.usable_area())
+    }
+
     /// Where a new window goes: centred in the usable area, cascading a bit.
     pub fn place_new_window(&mut self, window: &Window) {
-        let area = self.usable_area();
+        // On the screen the pointer is on: that is where the user works.
+        let area = self.pointer_output().map(|o| self.usable_area_on(&o)).unwrap_or_else(|| self.usable_area());
         let size = window.geometry().size;
         let (w, h) = if size.w > 0 { (size.w, size.h) } else { (area.size.w * 3 / 5, area.size.h * 3 / 5) };
         let offset = (self.space.elements().count() as i32 % 6) * 32;

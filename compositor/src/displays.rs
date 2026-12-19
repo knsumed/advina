@@ -149,6 +149,60 @@ pub fn guess_scale(width_px: u32, width_mm: u32) -> f64 {
 /// Screens with a position keep it (moved so the desktop starts at 0,0);
 /// the others are put in a row to the right.
 pub fn layout(screens: &[((i32, i32), Option<(i32, i32)>)]) -> Vec<(i32, i32)> {
+    let places = layout_saved(screens);
+    let sizes: Vec<(i32, i32)> = screens.iter().map(|(s, _)| *s).collect();
+    tidy(&sizes, places)
+}
+
+/// Screens must touch and not overlap, or the pointer cannot go from one
+/// to the other (saved places go stale when a screen is turned vertical or
+/// scaled). Each screen after the first is moved against the nearest one
+/// already placed, sharing an edge with it; the order is kept.
+pub fn tidy(sizes: &[(i32, i32)], places: Vec<(i32, i32)>) -> Vec<(i32, i32)> {
+    type R = (i32, i32, i32, i32);
+    let n = places.len();
+    if n < 2 {
+        return places;
+    }
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by_key(|&i| (places[i].0, places[i].1));
+    let overlaps = |a: R, b: R| a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3;
+    let mut done: Vec<(usize, R)> = Vec::new();
+    for &i in &order {
+        let (w, h) = sizes[i];
+        let mut r: R = (places[i].0, places[i].1, w.max(1), h.max(1));
+        if let Some(&(_, near)) = done.iter().min_by_key(|(_, p)| {
+            let dx = (p.0 + p.2 / 2 - (r.0 + r.2 / 2)) as i64;
+            let dy = (p.1 + p.3 / 2 - (r.1 + r.3 / 2)) as i64;
+            dx * dx + dy * dy
+        }) {
+            let (cx, cy) = (r.0 + r.2 / 2 - (near.0 + near.2 / 2), r.1 + r.3 / 2 - (near.1 + near.3 / 2));
+            // Beside it when mostly to the side, else above or below.
+            if cx.abs() as i64 * near.3 as i64 >= cy.abs() as i64 * near.2 as i64 {
+                r.0 = if cx >= 0 { near.0 + near.2 } else { near.0 - r.2 };
+                r.1 = r.1.clamp(near.1 - r.3 + 1, near.1 + near.3 - 1);
+            } else {
+                r.1 = if cy >= 0 { near.1 + near.3 } else { near.1 - r.3 };
+                r.0 = r.0.clamp(near.0 - r.2 + 1, near.0 + near.2 - 1);
+            }
+            // Still on top of another screen: put it right of everything.
+            if done.iter().any(|(_, p)| overlaps(r, *p)) {
+                r.0 = done.iter().map(|(_, p)| p.0 + p.2).max().unwrap_or(0);
+                r.1 = near.1;
+            }
+        }
+        done.push((i, r));
+    }
+    let min_x = done.iter().map(|(_, r)| r.0).min().unwrap_or(0);
+    let min_y = done.iter().map(|(_, r)| r.1).min().unwrap_or(0);
+    let mut out = vec![(0, 0); n];
+    for (i, r) in done {
+        out[i] = (r.0 - min_x, r.1 - min_y);
+    }
+    out
+}
+
+fn layout_saved(screens: &[((i32, i32), Option<(i32, i32)>)]) -> Vec<(i32, i32)> {
     let placed: Vec<(i32, i32)> = screens.iter().filter_map(|(_, p)| *p).collect();
     let (min_x, min_y) = placed.iter().fold((i32::MAX, i32::MAX), |(a, b), (x, y)| (a.min(*x), b.min(*y)));
     let (min_x, min_y) = if placed.is_empty() { (0, 0) } else { (min_x, min_y) };
@@ -275,6 +329,20 @@ mod tests {
         let l = layout(&[((1920, 1080), Some((100, 50))), ((1280, 1024), Some((-1180, 50))), ((800, 600), None)]);
         assert_eq!(l, vec![(1280, 0), (0, 0), (3200, 0)]);
         assert_eq!(layout(&[((1920, 1080), None), ((1280, 720), None)]), vec![(0, 0), (1920, 0)]);
+    }
+
+    #[test]
+    fn screens_are_kept_touching() {
+        // Second screen saved right of a 1920 wide one, which is now vertical (1080 wide).
+        assert_eq!(tidy(&[(1080, 1920), (1920, 1080)], vec![(0, 0), (1920, 0)]), vec![(0, 0), (1080, 0)]);
+        // Overlapping after a scale change: pushed beside.
+        assert_eq!(tidy(&[(2560, 1440), (1920, 1080)], vec![(0, 0), (1920, 0)]), vec![(0, 0), (2560, 0)]);
+        // Already touching: unchanged.
+        assert_eq!(tidy(&[(1920, 1080), (1920, 1080)], vec![(0, 0), (1920, 200)]), vec![(0, 0), (1920, 200)]);
+        // Stacked: stays stacked, gap closed.
+        assert_eq!(tidy(&[(1920, 1080), (1920, 1080)], vec![(0, 0), (0, 1500)]), vec![(0, 0), (0, 1080)]);
+        // Left of the main one with a gap, and no shared rows.
+        assert_eq!(tidy(&[(1920, 1080), (1280, 1024)], vec![(2000, 2000), (0, 0)]), vec![(1280, 0), (0, 0)].iter().map(|p| *p).collect::<Vec<_>>().into_iter().collect::<Vec<_>>().iter().map(|p| *p).collect::<Vec<_>>().clone().into_iter().collect::<Vec<_>>().iter().copied().collect::<Vec<_>>().to_vec());
     }
 
     #[test]

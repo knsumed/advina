@@ -245,11 +245,39 @@ impl Wm {
         self.primary_output.clone().filter(|o| self.space.outputs().any(|m| m == o)).or_else(|| self.space.outputs().next().cloned())
     }
 
-    /// The part of the screen windows may use (screen minus the bar).
+    /// The screen a window is mostly on; else the one under the pointer.
+    pub fn output_of(&self, w: &Window) -> Option<Output> {
+        let geo = self.space.element_geometry(w);
+        let best = geo.and_then(|g| {
+            self.space
+                .outputs()
+                .filter_map(|o| {
+                    let area = self.space.output_geometry(o)?.intersection(g)?;
+                    Some((area.size.w as i64 * area.size.h as i64, o))
+                })
+                .max_by_key(|(a, _)| *a)
+                .map(|(_, o)| o.clone())
+        });
+        best.or_else(|| self.pointer_output())
+    }
+
+    /// The screen under the pointer (where new windows open); else the main one.
+    pub fn pointer_output(&self) -> Option<Output> {
+        let pos = self.seat.get_pointer().map(|p| p.current_location()).unwrap_or_default();
+        self.space.output_under(pos).next().cloned().or_else(|| self.output())
+    }
+
+    /// The part of the main screen windows may use (screen minus the bar).
     pub fn usable_area(&self) -> Rectangle<i32, Logical> {
-        let Some(output) = self.output() else {
-            return Rectangle::from_size((1280, 720).into());
-        };
+        match self.output() {
+            Some(o) => self.usable_area_on(&o),
+            None => Rectangle::from_size((1280, 720).into()),
+        }
+    }
+
+    /// The part of `output` windows may use (minus the bar if it is there).
+    pub fn usable_area_on(&self, output: &Output) -> Rectangle<i32, Logical> {
+        let output = output.clone();
         let geo = self.space.output_geometry(&output).unwrap_or_default();
         let zone = layer_map_for_output(&output).non_exclusive_zone();
         Rectangle::new(geo.loc + zone.loc, zone.size)

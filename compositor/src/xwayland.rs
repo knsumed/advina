@@ -210,7 +210,7 @@ impl XwmHandler for Wm {
         let loc = self.space.element_location(&w).unwrap_or_default();
         let mut size = window.geometry().size;
         if size.w <= 1 || size.h <= 1 {
-            let area = self.usable_area();
+            let area = self.output_of(&w).map(|o| self.usable_area_on(&o)).unwrap_or_else(|| self.usable_area());
             size = (area.size.w * 3 / 5, area.size.h * 3 / 5).into();
         }
         let _ = window.configure(Rectangle::new(loc, size));

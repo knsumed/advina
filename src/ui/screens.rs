@@ -41,7 +41,9 @@ pub enum DMsg {
 }
 
 const SCALES: [(&str, &str); 6] = [("1", "100%"), ("1.25", "125%"), ("1.5", "150%"), ("1.75", "175%"), ("2", "200%"), ("3", "300%")];
-const ROTATIONS: [(&str, &str); 4] = [("0", "Normal"), ("90", "90°"), ("180", "180°"), ("270", "270°")];
+/// A screen turned on its side is "vertical": turned to the right (its top
+/// edge on the right) or to the left.
+const ROTATIONS: [(&str, &str); 4] = [("0", "Landscape"), ("90", "Vertical, right"), ("270", "Vertical, left"), ("180", "Upside down")];
 
 impl Screens {
     pub fn load() -> Self {
@@ -256,7 +258,7 @@ impl Screens {
             rows.push(line("Scale", segmented(p, &SCALES, scale.unwrap_or("1"), DMsg::Scale)));
             if o.can_change_mode {
                 let rot = e.rotation.to_string();
-                rows.push(line("Rotation", segmented(p, &ROTATIONS, &rot, DMsg::Rotation)));
+                rows.push(line("Orientation", segmented(p, &ROTATIONS, &rot, DMsg::Rotation)));
             }
         }
         let details = container(column(rows).spacing(2)).padding([8, 18]).width(Length::Fill).style(super::card(p.s1, 22.0));
