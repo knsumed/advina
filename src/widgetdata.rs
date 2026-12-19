@@ -310,20 +310,35 @@ fn ask_lrclib(url: &str) -> Result<Option<serde_json::Value>, ()> {
     }
 }
 
-/// Words in brackets that are not part of a song's name.
-const NOISE: [&str; 23] = [
+/// Words in brackets that are not part of a song's name: video labels,
+/// re-upload effects (bass boosted, slowed, nightcore...) and "lyrics" in
+/// several languages.
+const NOISE: &[&str] = &[
     "official", "video", "audio", "lyric", "lyrics", "paroles", "clip", "visualizer", "visualiser", "remaster", "hd", "4k", "hq", "mv", "m/v",
-    "explicit", "music video", "color coded", "prod", "officiel", "version", "edit", "live",
+    "explicit", "music video", "color coded", "prod", "officiel", "version", "edit", "live", "bass", "boosted", "slowed", "reverb", "sped",
+    "speed up", "nightcore", "daycore", "8d", "remix", "tiktok", "extended", "karaoke", "instrumental", "cover", "loop", "hour", "letra",
+    "testo", "lirik", "legendado", "tradução", "traducción", "subtitulado", "vietsub", "engsub", "eng sub", "romanized", "가사", "歌詞",
+    "歌词", "lyric video", "full song", "audio only", "visual", "performance",
 ];
 
 fn has_noise(low: &str) -> bool {
     NOISE.iter().any(|w| if w.contains(' ') { low.contains(w) } else { low.split(|c: char| !c.is_alphanumeric() && c != '/').any(|t| t.starts_with(w)) })
 }
 
+/// Every word is a label ("Slowed + Reverb", "Official Music Video"), so
+/// "Video Killed the Radio Star" stays.
+fn only_noise(low: &str) -> bool {
+    let words: Vec<&str> = low.split(|c: char| c.is_whitespace() || "+&,()[]".contains(c)).filter(|w| !w.is_empty()).collect();
+    !words.is_empty()
+        && words.iter().all(|w| w.chars().all(|c| c.is_ascii_digit()) || ["and", "x", "with", "the", "song", "music", "full", "ultra", "extra", "super", "version"].contains(w) || has_noise(w))
+}
+
 /// A title without "(Official Video)", "[Lyrics]", "ft. …" and the like.
 pub fn clean_title(title: &str) -> String {
+    // Emoji and decorations (♪, 🔥, ★) are never part of the name.
+    let title: String = title.chars().filter(|c| c.is_alphanumeric() || c.is_whitespace() || "'’&-–.,!?:/()[]{}【】「」『』|+#$%\"".contains(*c)).collect();
     let mut out = String::new();
-    let mut rest = title;
+    let mut rest = title.as_str();
     // Drop bracketed parts that are noise (or a featuring).
     while let Some(i) = rest.find(['(', '[', '{', '【']) {
         out.push_str(&rest[..i]);
@@ -351,10 +366,15 @@ pub fn clean_title(title: &str) -> String {
         }
     }
     out.push_str(rest);
-    // "Song | Official Video": drop parts that are only noise.
-    let parts: Vec<&str> = out.split(" | ").collect();
-    if parts.len() > 1 {
-        out = parts.into_iter().filter(|p| !has_noise(&p.to_lowercase())).collect::<Vec<_>>().join(" | ");
+    // "Song | Official Video", "Song - Slowed + Reverb": drop parts that
+    // are only noise (never the first one).
+    for sep in [" | ", " - ", " – ", " // ", " ~ "] {
+        let parts: Vec<&str> = out.split(sep).collect();
+        if parts.len() > 1 {
+            let mut kept = vec![parts[0]];
+            kept.extend(parts[1..].iter().filter(|p| !only_noise(&p.to_lowercase())));
+            out = kept.join(sep);
+        }
     }
     // "Song ft. Someone", "Song feat. Someone".
     let low = out.to_lowercase();
@@ -389,21 +409,39 @@ pub fn main_artist(artist: &str) -> String {
 pub fn lyric_guesses(title: &str, artist: &str) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     let mut add = |t: String, a: String| {
-        if !t.is_empty() && !out.iter().any(|(t2, a2)| t2.eq_ignore_ascii_case(&t) && a2.eq_ignore_ascii_case(&a)) {
+        if !t.is_empty() && !out.iter().any(|(t2, a2)| t2.to_lowercase() == t.to_lowercase() && a2.to_lowercase() == a.to_lowercase()) {
             out.push((t, a));
         }
     };
     let clean = clean_title(title);
     let artist_main = main_artist(artist);
-    // Videos are often called "Artist - Song", with the channel as artist.
+    // Asian videos: YOASOBI「アイドル」, IVE 'I AM' MV.
+    for (open, close) in [("「", "」"), ("『", "』"), ("【", "】"), ("'", "'"), ("‘", "’"), ("\"", "\""), ("“", "”")] {
+        if let Some((left, rest)) = clean.split_once(open) {
+            if let Some((inner, _)) = rest.split_once(close) {
+                let left = left.trim();
+                let inner = inner.trim();
+                if !inner.is_empty() && !left.is_empty() {
+                    let who = main_artist(left.split_whitespace().next().unwrap_or(left));
+                    // "晴天 Sunny Day": the name in its own script, then the translation.
+                    let first = inner.split_whitespace().next().unwrap_or(inner);
+                    let mixed = !first.is_ascii() && inner.chars().any(|c| c.is_ascii_alphabetic());
+                    if mixed {
+                        add(first.to_string(), who.clone());
+                    }
+                    add(inner.to_string(), who);
+                    add(inner.to_string(), artist_main.clone());
+                }
+            }
+        }
+    }
+    // Videos are often called "Artist - Song", with a channel as artist
+    // ("ChillParadies Records"): that reading comes first.
     if let Some((left, right)) = clean.split_once(" - ").or_else(|| clean.split_once(" – ")).or_else(|| clean.split_once(" | ")) {
         let (left, right) = (left.trim(), clean_title(right));
-        let channel_like = artist_main.is_empty() || left.to_lowercase().contains(&artist_main.to_lowercase()) || artist_main.to_lowercase().contains(&left.to_lowercase());
-        if channel_like {
-            add(right.clone(), main_artist(left));
-        }
+        add(right.clone(), main_artist(left));
         add(clean.clone(), artist_main.clone());
-        add(right, main_artist(left));
+        add(right, artist_main.clone());
     } else {
         add(clean.clone(), artist_main.clone());
     }
@@ -411,54 +449,159 @@ pub fn lyric_guesses(title: &str, artist: &str) -> Vec<(String, String)> {
     out
 }
 
-fn pick_lyrics(v: &serde_json::Value) -> Option<Vec<(f32, String)>> {
+/// Re-uploads played faster or slower than the record (the lyrics are
+/// stretched to match).
+pub fn is_speed_variant(title: &str) -> bool {
+    let low = title.to_lowercase();
+    ["slowed", "sped up", "speed up", "sped-up", "nightcore", "daycore"].iter().any(|w| low.contains(w))
+}
+
+/// Lyrics found somewhere, with the length of the recording they follow.
+struct Found {
+    lines: Vec<(f32, String)>,
+    duration: f32,
+}
+
+impl Found {
+    fn synced(&self) -> bool {
+        self.lines.iter().any(|(t, _)| *t > 0.0)
+    }
+}
+
+fn pick_lyrics(v: &serde_json::Value) -> Option<Found> {
+    let duration = v.get("duration").and_then(|d| d.as_f64()).unwrap_or(0.0) as f32;
     if let Some(s) = v.get("syncedLyrics").and_then(|s| s.as_str()).filter(|s| !s.trim().is_empty()) {
         let l = parse_lrc(s);
         if !l.is_empty() {
-            return Some(l);
+            return Some(Found { lines: l, duration });
         }
     }
     let plain = v.get("plainLyrics").and_then(|s| s.as_str()).filter(|s| !s.trim().is_empty())?;
-    Some(plain.lines().map(|l| (0.0, l.to_string())).collect())
+    Some(Found { lines: plain.lines().map(|l| (0.0, l.to_string())).collect(), duration })
 }
 
-/// The best of LRCLIB's search results: synced first, then the closest length.
-fn best_result(results: &serde_json::Value, length: f32) -> Option<Vec<(f32, String)>> {
+/// The best of LRCLIB's search results: synced first, then the closest
+/// length (`length` 0: any length).
+fn best_result(results: &serde_json::Value, length: f32) -> Option<Found> {
     let list = results.as_array()?;
     let score = |v: &serde_json::Value| {
         let synced = v.get("syncedLyrics").and_then(|s| s.as_str()).is_some_and(|s| !s.trim().is_empty());
         let has = synced || v.get("plainLyrics").and_then(|s| s.as_str()).is_some_and(|s| !s.trim().is_empty());
         let d = v.get("duration").and_then(|d| d.as_f64()).unwrap_or(0.0) as f32;
-        let off = if length > 0.0 && d > 0.0 { (d - length).abs() } else { 30.0 };
+        let off = if length > 0.0 && d > 0.0 { (d - length).abs() } else { 0.0 };
         // Wrong length by more than 20 s: probably another recording.
         (has, synced && off < 20.0, -(off.min(600.0) as i32))
     };
     list.iter().filter(|v| score(v).0).max_by_key(|v| score(v)).and_then(pick_lyrics)
 }
 
-/// Lyrics for a song, synced when LRCLIB has them (blocking). Plain lyrics
-/// come back with every line at time 0. `Some(empty)`: none to be found;
-/// `None`: LRCLIB could not be reached, try again later.
+/// GET a URL as JSON: Err if it could not be reached.
+fn get_json(url: &str) -> Result<Option<serde_json::Value>, ()> {
+    let out = Command::new("curl")
+        .args(["-sSL", "--max-time", "12", "-A", "Mozilla/5.0 (X11; Linux x86_64) advina-desktop", url])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|_| ())?;
+    if !out.status.success() {
+        return Err(());
+    }
+    Ok(serde_json::from_slice(&out.stdout).ok())
+}
+
+/// Lowercase letters and digits only, to compare names across scripts.
+fn squash(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// Credits that some sources put in the lyrics (作词 : ..., Composer : ...).
+fn is_credit(line: &str) -> bool {
+    let low = line.to_lowercase();
+    (low.contains(':') || low.contains('：'))
+        && ["作词", "作曲", "编曲", "制作", "混音", "母带", "和声", "吉他", "贝斯", "鼓", "录音", "监制", "出品", "lyricist", "lyrics by", "composer", "composed", "arrange", "producer", "produced", "mix", "master", "written by", "vocal"]
+            .iter()
+            .any(|w| low.contains(w))
+}
+
+/// NetEase Cloud Music: many Asian, Latin and remixed songs LRCLIB lacks.
+fn ask_netease(title: &str, artist: &str, length: f32) -> Result<Option<Found>, ()> {
+    let q = format!("{artist} {title}");
+    let url = format!("https://music.163.com/api/search/get?s={}&type=1&limit=8", url_encode(q.trim()));
+    let Some(v) = get_json(&url)? else { return Ok(None) };
+    let Some(songs) = v.pointer("/result/songs").and_then(|s| s.as_array()) else { return Ok(None) };
+    let (want_t, want_a) = (squash(title), squash(artist));
+    let mut best: Option<(i32, u64, f32)> = None;
+    for s in songs {
+        let Some(id) = s.get("id").and_then(|i| i.as_u64()) else { continue };
+        let name = squash(s.get("name").and_then(|n| n.as_str()).unwrap_or(""));
+        let artists: Vec<String> = s.get("artists").and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|x| x.get("name")?.as_str().map(squash)).collect()).unwrap_or_default();
+        let d = s.get("duration").and_then(|d| d.as_f64()).unwrap_or(0.0) as f32 / 1000.0;
+        let title_ok = !name.is_empty() && (name == want_t || name.contains(&want_t) || want_t.contains(&name));
+        if !title_ok {
+            continue;
+        }
+        let artist_ok = want_a.is_empty() || artists.iter().any(|a| !a.is_empty() && (want_a.contains(a.as_str()) || a.contains(&want_a)));
+        let off = if length > 0.0 && d > 0.0 { (d - length).abs() } else { 0.0 };
+        let score = (artist_ok as i32) * 1000 + (name == want_t) as i32 * 100 - off.min(99.0) as i32;
+        if best.is_none_or(|b| score > b.0) {
+            best = Some((score, id, d));
+        }
+    }
+    let Some((score, id, duration)) = best else { return Ok(None) };
+    // Neither the artist nor a close length: too likely another song.
+    if score < 1000 && !(length > 0.0 && score > 100 - 10) {
+        return Ok(None);
+    }
+    let Some(v) = get_json(&format!("https://music.163.com/api/song/lyric?id={id}&lv=1&kv=1&tv=-1"))? else { return Ok(None) };
+    let lrc = v.pointer("/lrc/lyric").and_then(|l| l.as_str()).unwrap_or("");
+    let lines: Vec<(f32, String)> = parse_lrc(lrc).into_iter().filter(|(_, l)| !l.trim().is_empty() && !is_credit(l)).collect();
+    if lines.len() < 3 || lines.iter().all(|(_, l)| l.contains("纯音乐")) {
+        return Ok(None);
+    }
+    Ok(Some(Found { lines, duration }))
+}
+
+/// Lyrics for a song, synced when a source has them (blocking). Plain
+/// lyrics come back with every line at time 0. `Some(empty)`: none to be
+/// found; `None`: no source could be reached, try again later.
+///
+/// Sources: LRCLIB (exact length, then search), then NetEase. Slowed,
+/// sped-up and nightcore uploads match by name and get their timing
+/// stretched to the upload's length.
 pub fn fetch_lyrics(title: &str, artist: &str, length: f32) -> Option<Vec<(f32, String)>> {
+    let variant = is_speed_variant(title);
+    // A slowed upload is longer than the record: don't match on length.
+    let want = if variant { 0.0 } else { length };
+    let finish = |f: Found| -> Vec<(f32, String)> {
+        let k = if variant && length > 0.0 && f.duration > 0.0 { length / f.duration } else { 1.0 };
+        if (0.5..2.0).contains(&k) && (k - 1.0).abs() > 0.02 {
+            f.lines.into_iter().map(|(t, l)| (t * k, l)).collect()
+        } else {
+            f.lines
+        }
+    };
     let guesses = lyric_guesses(title, artist);
     let mut reached = false;
-    let mut found_plain: Option<Vec<(f32, String)>> = None;
-    let mut keep = |r: Result<Option<serde_json::Value>, ()>, best: &dyn Fn(&serde_json::Value) -> Option<Vec<(f32, String)>>| -> Option<Vec<(f32, String)>> {
-        let v = r.ok()?;
+    let mut found_plain: Option<Found> = None;
+    let mut keep = |r: Result<Option<Found>, ()>| -> Option<Found> {
+        let f = r.ok()?;
         reached = true;
-        let l = best(&v?)?;
-        if l.iter().any(|(t, _)| *t > 0.0) {
-            return Some(l);
+        let f = f?;
+        if f.synced() {
+            return Some(f);
         }
-        found_plain.get_or_insert(l);
+        found_plain.get_or_insert(f);
         None
+    };
+    let lrclib = |url: String, length: f32, exact: bool| -> Result<Option<Found>, ()> {
+        ask_lrclib(&url).map(|v| v.and_then(|v| if exact { pick_lyrics(&v) } else { best_result(&v, length) }))
     };
     for (t, a) in guesses.iter().take(3) {
         // The exact song (LRCLIB allows a couple of seconds off).
-        if length > 0.0 && !a.is_empty() {
-            let url = format!("https://lrclib.net/api/get?track_name={}&artist_name={}&duration={}", url_encode(t), url_encode(a), length.round() as u32);
-            if let Some(l) = keep(ask_lrclib(&url), &pick_lyrics) {
-                return Some(l);
+        if want > 0.0 && !a.is_empty() {
+            let url = format!("https://lrclib.net/api/get?track_name={}&artist_name={}&duration={}", url_encode(t), url_encode(a), want.round() as u32);
+            if let Some(f) = keep(lrclib(url, want, true)) {
+                return Some(finish(f));
             }
         }
         // Any recording of it.
@@ -467,19 +610,25 @@ pub fn fetch_lyrics(title: &str, artist: &str, length: f32) -> Option<Vec<(f32, 
         } else {
             format!("https://lrclib.net/api/search?track_name={}&artist_name={}", url_encode(t), url_encode(a))
         };
-        if let Some(l) = keep(ask_lrclib(&url), &|v| best_result(v, length)) {
-            return Some(l);
+        if let Some(f) = keep(lrclib(url, want, false)) {
+            return Some(finish(f));
         }
     }
     // Free words, as typed in a search box.
-    if let Some((t, a)) = guesses.first() {
-        let url = format!("https://lrclib.net/api/search?q={}", url_encode(&format!("{a} {t}").trim().to_string()));
-        if let Some(l) = keep(ask_lrclib(&url), &|v| best_result(v, length)) {
-            return Some(l);
+    for (t, a) in guesses.iter().take(2) {
+        let url = format!("https://lrclib.net/api/search?q={}", url_encode(format!("{a} {t}").trim()));
+        if let Some(f) = keep(lrclib(url, want, false)) {
+            return Some(finish(f));
         }
     }
-    if let Some(l) = found_plain {
-        return Some(l);
+    // NetEase: other languages, remixes, re-uploads.
+    for (t, a) in guesses.iter().take(3) {
+        if let Some(f) = keep(ask_netease(t, a, want)) {
+            return Some(finish(f));
+        }
+    }
+    if let Some(f) = found_plain {
+        return Some(f.lines);
     }
     reached.then(Vec::new)
 }
@@ -513,6 +662,24 @@ mod tests {
         assert_eq!(g[0], ("Alors on danse".to_string(), "Stromae".to_string()));
         let g = lyric_guesses("Bohemian Rhapsody", "Queen");
         assert_eq!(g[0], ("Bohemian Rhapsody".to_string(), "Queen".to_string()));
+    }
+
+    #[test]
+    fn hard_titles_are_cleaned() {
+        assert_eq!(clean_title("Song (Bass Boosted)"), "Song");
+        assert_eq!(clean_title("Song - Slowed + Reverb"), "Song");
+        assert_eq!(clean_title("Song [Sped Up] 🔥"), "Song");
+        assert_eq!(clean_title("♪ Song (Nightcore) ♪"), "Song");
+        assert_eq!(clean_title("Canción (Letra/Lyrics)"), "Canción");
+        assert_eq!(clean_title("The Buggles - Video Killed the Radio Star"), "The Buggles - Video Killed the Radio Star");
+        let g = lyric_guesses("Lost Frequencies - Are You With Me (Lyrics)", "ChillParadies Records");
+        assert_eq!(g[0], ("Are You With Me".to_string(), "Lost Frequencies".to_string()));
+        let g = lyric_guesses("YOASOBI「アイドル」Official Music Video", "Ayase / YOASOBI");
+        assert_eq!(g[0], ("アイドル".to_string(), "YOASOBI".to_string()));
+        assert!(is_speed_variant("Song (slowed + reverb)"));
+        assert!(!is_speed_variant("Song (Bass Boosted)"));
+        assert!(is_credit("作词 : 某人"));
+        assert!(!is_credit("I wanna dance by the water"));
     }
 
     #[test]
@@ -558,6 +725,13 @@ mod online {
             ("Levitating (feat. DaBaby)", "Dua Lipa, DaBaby", 203.0),
             ("Angèle - Balance ton quoi [Clip Officiel]", "Angèle", 190.0),
             ("Get Lucky (Radio Edit) [feat. Pharrell Williams and Nile Rodgers]", "Daft Punk - Topic", 248.0),
+            ("Lost Frequencies - Are You With Me (Lyrics)", "ChillParadies Records", 139.0),
+            ("YOASOBI「アイドル」Official Music Video", "Ayase / YOASOBI", 213.0),
+            ("Bad Bunny - Tití Me Preguntó (Letra/Lyrics)", "Latin Hits", 243.0),
+            ("Sia - Unstoppable (Bass Boosted)", "Bass Nation", 217.0),
+            ("Lana Del Rey - Summertime Sadness (slowed + reverb)", "slowed vibes", 320.0),
+            ("NewJeans (뉴진스) 'Ditto' Official MV", "HYBE LABELS", 186.0),
+            ("周杰伦 Jay Chou【晴天 Sunny Day】Official MV", "杰威尔音乐 JVR Music", 270.0),
         ] {
             let l = super::fetch_lyrics(t, a, len);
             let synced = l.as_ref().is_some_and(|l| l.iter().any(|(t, _)| *t > 0.0));
