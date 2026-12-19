@@ -1,7 +1,7 @@
 //! A small fastfetch look that follows the advina accent colour.
 //!
-//! `advina fetch` (and `fastfetch` itself, once the config is written) shows a
-//! tiny logo and eight lines: distro, kernel, packages, desktop, CPU, GPU, RAM
+//! `advina fetch` (and `fastfetch` itself, once the config is written) shows the
+//! distro's small logo and eight lines: distro, kernel, packages, desktop, CPU, GPU, RAM
 //! and disk. The config is rewritten whenever the colours change, unless the
 //! user replaced it with their own (it then lacks the advina marker).
 
@@ -9,14 +9,6 @@ use crate::theme::{accent_hex, Config};
 use std::path::PathBuf;
 
 const MARKER: &str = "// advina: written from the theme colours";
-
-/// The logo: a small "a" in a rounded box. `$1` is the accent.
-const LOGO: &str = "$1╭─────╮
-$1│ ▄▀▀▄│
-$1│ ▄▀▀█│
-$1│ ▀▄▄█│
-$1╰─────╯
-";
 
 fn dir() -> PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
@@ -31,7 +23,7 @@ fn ansi(hex: &str) -> String {
     format!("38;2;{};{};{}", (v >> 16) & 255, (v >> 8) & 255, v & 255)
 }
 
-fn config_text(accent: &str, logo: &str) -> String {
+fn config_text(accent: &str) -> String {
     let c = ansi(accent);
     format!(
         r#"{MARKER}
@@ -39,9 +31,8 @@ fn config_text(accent: &str, logo: &str) -> String {
 {{
   "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
   "logo": {{
-    "type": "file",
-    "source": "{logo}",
-    "color": {{ "1": "{c}" }},
+    "type": "small",
+    "color": {{ "1": "{c}", "2": "{c}", "3": "{c}", "4": "{c}", "5": "{c}", "6": "{c}", "7": "{c}", "8": "{c}", "9": "{c}" }},
     "padding": {{ "top": 1, "left": 1, "right": 3 }}
   }},
   "display": {{
@@ -62,8 +53,7 @@ fn config_text(accent: &str, logo: &str) -> String {
     "break"
   ]
 }}
-"#,
-        logo = logo.replace('\\', "\\\\").replace('"', "\\\"")
+"#
     )
 }
 
@@ -78,9 +68,8 @@ pub fn write() {
         }
     }
     let _ = std::fs::create_dir_all(&dir);
-    let logo = dir.join("advina-logo.txt");
-    let _ = std::fs::write(&logo, LOGO);
-    let text = config_text(&accent_hex(&Config::load().accent), &logo.to_string_lossy());
+    let _ = std::fs::remove_file(dir.join("advina-logo.txt"));
+    let text = config_text(&accent_hex(&Config::load().accent));
     if std::fs::read_to_string(&conf).ok().as_deref() != Some(text.as_str()) {
         let _ = std::fs::write(conf, text);
     }
@@ -108,18 +97,12 @@ mod tests {
 
     #[test]
     fn config_has_marker_and_colour() {
-        let t = config_text("#9CC3E6", "/x/logo.txt");
+        let t = config_text("#9CC3E6");
         assert!(t.starts_with(MARKER));
         assert!(t.contains(r#""keys": "38;2;156;195;230""#));
-        assert!(t.contains(r#""source": "/x/logo.txt""#));
+        assert!(t.contains(r#""type": "small""#));
         for k in ["distro", "kernel", "pkg", "\"de\"", "cpu", "gpu", "ram", "disk"] {
             assert!(t.contains(k), "{k}");
         }
-    }
-
-    #[test]
-    fn logo_lines_line_up() {
-        let w: Vec<usize> = LOGO.lines().map(|l| l.trim_start_matches("$1").chars().count()).collect();
-        assert!(w.iter().all(|&n| n == w[0]), "{w:?}");
     }
 }
