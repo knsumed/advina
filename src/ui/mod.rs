@@ -19,6 +19,7 @@ pub mod settings;
 pub mod store;
 pub mod sysmon;
 pub mod terminal;
+pub mod traymenu;
 pub mod viewer;
 pub mod emoji;
 pub mod welcome;

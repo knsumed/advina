@@ -218,6 +218,14 @@ gardées dans le panneau rapide (section « Notifications », avec « Clear » e
 Sous le volume du panneau rapide, chaque appli qui joue du son (navigateur,
 Discord, jeu…) a son propre curseur ; un clic sur sa pastille la coupe.
 
+## Icônes d'apps (zone de notification)
+
+Les apps qui laissent une icône quand on ferme leur fenêtre (Discord, Steam,
+Nextcloud, Telegram…) l'affichent dans la barre, juste avant les boutons de
+droite. Clic gauche : ouvre l'app. Clic droit : son menu (Quitter, statut…).
+Clic milieu : l'action secondaire de l'app. Le protocole est celui de KDE
+(StatusNotifierItem), utilisé aussi par libappindicator.
+
 ## Emoji
 
 `advina emoji` (Super+. ou Super+;) : cherchez (« heart », « thumbs up »…)

@@ -3,6 +3,7 @@
 use super::{icon, pill};
 use crate::sys;
 use crate::theme::{Config, Palette};
+use crate::tray;
 use iced::widget::{button, column, container, row, text, Space};
 use iced::{Alignment, Element, Length, Subscription, Task};
 use iced_layershell::reexport::Anchor;
@@ -19,6 +20,38 @@ struct Bar {
     modified: Option<std::time::SystemTime>,
     /// Seconds since the screen recording started, while it runs.
     rec: Option<u64>,
+    /// The system tray (apps' icons), once the D-Bus side is up.
+    tray: Option<tray::Tray>,
+    tray_starting: bool,
+    tray_items: Vec<(tray::Item, TrayIcon)>,
+    /// Pointer position over the bar, to place tray menus under it.
+    cursor: iced::Point,
+}
+
+/// A tray icon ready to draw (decoded once, not every frame).
+#[derive(Debug, Clone)]
+enum TrayIcon {
+    Svg(iced::widget::svg::Handle),
+    Image(iced::widget::image::Handle),
+    None,
+}
+
+impl TrayIcon {
+    fn from(icon: &tray::Icon) -> Self {
+        match icon {
+            tray::Icon::File(f) if f.extension().is_some_and(|x| x == "svg") => TrayIcon::Svg(iced::widget::svg::Handle::from_path(f)),
+            tray::Icon::File(f) => TrayIcon::Image(iced::widget::image::Handle::from_path(f)),
+            tray::Icon::Pixels(w, h, rgba) => TrayIcon::Image(iced::widget::image::Handle::from_rgba(*w, *h, rgba.clone())),
+            tray::Icon::None => TrayIcon::None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Click {
+    Left,
+    Right,
+    Middle,
 }
 
 #[to_layer_message]
@@ -34,12 +67,16 @@ enum Msg {
     Workspace(u8),
     StopRecording,
     Update,
+    TrayReady(Option<tray::Tray>),
+    TrayItems(Vec<tray::Item>),
+    Tray(usize, Click),
+    Cursor(iced::Point),
 }
 
 impl Bar {
     fn new() -> Self {
         let cfg = Config::load();
-        let mut b = Bar { p: Palette::from_config(&cfg), cfg, time: String::new(), battery: None, workspaces: vec![], modified: Config::modified(), rec: None };
+        let mut b = Bar { p: Palette::from_config(&cfg), cfg, time: String::new(), battery: None, workspaces: vec![], modified: Config::modified(), rec: None, tray: None, tray_starting: false, tray_items: vec![], cursor: iced::Point::ORIGIN };
         b.refresh();
         b
     }
@@ -54,7 +91,53 @@ impl Bar {
 
 fn update(b: &mut Bar, m: Msg) -> Task<Msg> {
     match m {
-        Msg::Tick => b.refresh(),
+        Msg::Tick => {
+            b.refresh();
+            if let Some(t) = b.tray.clone() {
+                return Task::perform(tray::poll(t), Msg::TrayItems);
+            }
+            if !b.tray_starting {
+                b.tray_starting = true;
+                return Task::perform(tray::start(), Msg::TrayReady);
+            }
+        }
+        Msg::TrayReady(t) => {
+            b.tray_starting = false;
+            if let Some(t) = t {
+                b.tray = Some(t.clone());
+                return Task::perform(tray::poll(t), Msg::TrayItems);
+            }
+        }
+        Msg::TrayItems(items) => {
+            let same = items.len() == b.tray_items.len() && items.iter().zip(&b.tray_items).all(|(a, (b, _))| a == b);
+            if !same {
+                b.tray_items = items.into_iter().map(|i| {
+                    let icon = TrayIcon::from(&i.icon);
+                    (i, icon)
+                }).collect();
+            }
+        }
+        Msg::Cursor(p) => b.cursor = p,
+        Msg::Tray(i, click) => {
+            let (Some(t), Some((item, _))) = (b.tray.clone(), b.tray_items.get(i).cloned()) else { return Task::none() };
+            let (x, y) = menu_spot(&b.cfg, b.cursor);
+            let conn = t.conn.clone();
+            let key = item.key.clone();
+            let menu = matches!(click, Click::Right) || (matches!(click, Click::Left) && item.is_menu);
+            if menu {
+                match &item.menu {
+                    Some(path) => {
+                        let exe = sys::self_exe();
+                        sys::spawn(&exe, &["tray-menu", &key, path, &x.to_string(), &y.to_string()]);
+                    }
+                    None => return Task::perform(tray::context_menu(conn, key, x, y), |_| Msg::Check),
+                }
+            } else if matches!(click, Click::Middle) {
+                return Task::perform(tray::secondary(conn, key, x, y), |_| Msg::Check);
+            } else {
+                return Task::perform(tray::activate(conn, key, x, y), |_| Msg::Check);
+            }
+        }
         Msg::PollWorkspaces => return Task::perform(async { sys::workspaces() }, Msg::Workspaces),
         Msg::Workspaces(w) => {
             if b.workspaces != w {
@@ -162,10 +245,30 @@ fn view(b: &Bar) -> Element<'_, Msg> {
         }
     };
 
+    // The apps' tray icons, in their own pill before the right-hand items.
+    let tray: Option<Element<Msg>> = (!b.tray_items.is_empty()).then(|| {
+        let icons = b.tray_items.iter().enumerate().map(|(i, (_, ic))| -> Element<Msg> {
+            let pic: Element<Msg> = match ic {
+                TrayIcon::Svg(h) => iced::widget::svg(h.clone()).width(18).height(18).into(),
+                TrayIcon::Image(h) => iced::widget::image(h.clone()).width(18).height(18).into(),
+                TrayIcon::None => icon(super::icon::SETTINGS, p.muted, 16.0).into(),
+            };
+            let btn = button(container(pic).center(24)).padding(0).width(24).height(24).style(pill(p, false, p.s1, 12.0)).on_press(Msg::Tray(i, Click::Left));
+            iced::widget::mouse_area(btn).on_right_press(Msg::Tray(i, Click::Right)).on_middle_press(Msg::Tray(i, Click::Middle)).into()
+        });
+        let group: Element<Msg> = if vertical {
+            column(icons).spacing(4).align_x(Alignment::Center).into()
+        } else {
+            row(icons).spacing(4).align_y(Alignment::Center).into()
+        };
+        container(group).padding(3).style(super::card(p.s1, 15.0)).into()
+    });
+
     let (start, end) = b.cfg.bar_layout();
     let content: Element<Msg> = if vertical {
         column(start.iter().map(|id| item(id)))
             .push(Space::new().height(Length::Fill))
+            .push(tray)
             .extend(end.iter().map(|id| item(id)))
             .spacing(8)
             .padding([12, 5])
@@ -175,6 +278,7 @@ fn view(b: &Bar) -> Element<'_, Msg> {
     } else {
         row(start.iter().map(|id| item(id)))
             .push(Space::new().width(Length::Fill))
+            .push(tray)
             .extend(end.iter().map(|id| item(id)))
             .spacing(8)
             .padding([5, 12])
@@ -182,11 +286,23 @@ fn view(b: &Bar) -> Element<'_, Msg> {
             .into()
     };
 
-    container(content)
+    let bar = container(content)
         .width(Length::Fill)
         .height(Length::Fill)
-        .style(super::card(p.panel_alpha(b.cfg.panel_opacity.min(100) as f32 / 100.0), 0.0))
-        .into()
+        .style(super::card(p.panel_alpha(b.cfg.panel_opacity.min(100) as f32 / 100.0), 0.0));
+    iced::widget::mouse_area(bar).on_move(Msg::Cursor).into()
+}
+
+/// Where a tray menu opens (screen coordinates): under the pointer, just
+/// past the bar. Far values are pulled back on screen by the menu itself.
+fn menu_spot(cfg: &Config, at: iced::Point) -> (i32, i32) {
+    let past = cfg.bar_thickness() as i32 + 6;
+    match cfg.bar_position.as_str() {
+        "bottom" => (at.x as i32, 100_000),
+        "left" => (past, at.y as i32),
+        "right" => (100_000, at.y as i32),
+        _ => (at.x as i32, past),
+    }
 }
 
 fn subscription(_: &Bar) -> Subscription<Msg> {

@@ -468,7 +468,7 @@ pub fn already_running(name: &str) -> bool {
 
 /// Close every other popup, so only one is open at a time.
 pub fn close_popups_except(keep: &str) {
-    for name in ["panel", "music", "power", "search", "wallpapers", "menu"] {
+    for name in ["panel", "music", "power", "search", "wallpapers", "menu", "tray-menu"] {
         if name == keep {
             continue;
         }

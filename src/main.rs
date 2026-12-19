@@ -17,6 +17,7 @@
 //!   advina settings-file open config.toml in an editor
 //!   advina viewer [FILE|FOLDER]  the Image Viewer
 //!   advina emoji             the emoji picker (Super+.)
+//!   advina tray-menu ITEM MENU X Y  right-click menu of a tray icon
 //!   advina update   update the system in a terminal
 //!   advina fetch    fastfetch in the theme colours
 
@@ -37,6 +38,7 @@ mod sys;
 mod sysmon;
 mod sysadmin;
 mod theme;
+mod tray;
 mod ui;
 mod update;
 
@@ -61,7 +63,7 @@ fn pick_renderer(cmd: &str) {
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "bar".into());
     pick_renderer(&cmd);
-    let popup = matches!(cmd.as_str(), "panel" | "search" | "music" | "power" | "wallpapers" | "menu" | "emoji");
+    let popup = matches!(cmd.as_str(), "panel" | "search" | "music" | "power" | "wallpapers" | "menu" | "emoji" | "tray-menu");
     if popup {
         // Pressing the same button again closes the popup.
         if sys::toggle_instance(&cmd) {
@@ -129,6 +131,10 @@ fn main() {
         "connect-wifi" | "connect-bt" => {
             let args: Vec<String> = std::env::args().skip(1).collect();
             ui::connect::run(&args)
+        }
+        "tray-menu" => {
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            ui::traymenu::run(&args)
         }
         "menu" => {
             let arg = |n: usize| std::env::args().nth(n).and_then(|v| v.parse::<f32>().ok()).unwrap_or(40.0);
