@@ -22,6 +22,7 @@ mod files;
 mod widgetdata;
 mod flatpak;
 mod greetd;
+mod icons;
 mod net;
 mod notify;
 mod pam;

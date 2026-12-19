@@ -85,7 +85,7 @@ fn view(s: &Search) -> Element<'_, Msg> {
         let fg = if on { p.s1 } else { p.text };
         button(
             row![
-                super::app_badge(&a.name, 32.0),
+                super::app_icon(a, 32.0),
                 text(a.name.clone()).size(15).color(fg),
             ]
             .spacing(12)

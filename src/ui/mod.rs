@@ -105,6 +105,24 @@ pub fn app_badge<'a, M: 'a>(name: &str, size: f32) -> Element<'a, M> {
     badge(size, bg, 9, 0.12, iced::widget::text(letter).size(size * 0.45).font(iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::default() }).color(fg).into())
 }
 
+/// The logo of an app from the icon theme (Mignon pastel by default), or a
+/// pastel badge with its first letter when the theme has none.
+pub fn app_icon<'a, M: 'a>(app: &crate::apps::App, size: f32) -> Element<'a, M> {
+    match crate::icons::for_app(app) {
+        Some(path) => icon_file(&path, size),
+        None => app_badge(&app.name, size),
+    }
+}
+
+/// An icon file (SVG or PNG) drawn at `size`.
+pub fn icon_file<'a, M: 'a>(path: &std::path::Path, size: f32) -> Element<'a, M> {
+    if path.extension().is_some_and(|e| e == "svg") {
+        svg(svg::Handle::from_path(path)).width(size).height(size).into()
+    } else {
+        iced::widget::image(iced::widget::image::Handle::from_path(path)).width(size).height(size).into()
+    }
+}
+
 /// A wavy badge whose waves are turned by `angle` radians; the content stays
 /// still. Redraw it with a growing angle to make the edge turn slowly (the
 /// clock on the lock screen does this).

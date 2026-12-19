@@ -140,6 +140,9 @@ main() {
     mkdir -p "$CONFIG_DIR/advina"
     [ -f "$CONFIG_DIR/advina/config.toml" ] || cp "$SRC_DIR/assets/config.toml" "$CONFIG_DIR/advina/config.toml"
 
+    step "Icons (Mignon pastel)"
+    install_icons
+
     # Where it was built from and installed to, for advina-update.
     printf 'SRC_DIR=%s\nPREFIX=%s\n' "$SRC_DIR" "$PREFIX" >"$CONFIG_DIR/advina/install"
 
@@ -154,6 +157,21 @@ main() {
     echo "Tap Super: search   Super+Q: close   Super+1..4: workspaces   Alt+Tab: switch"
     echo "If something goes wrong: Ctrl+Alt+F3 for a text console, log in, run"
     echo "advina-report and send the file ~/advina-report.txt it writes."
+}
+
+# The Mignon pastel icon theme (github.com/igorfmoraes/Mignon-icon-theme),
+# for this user. Kept up to date at every advina-update; never fatal.
+install_icons() {
+    local src="${XDG_DATA_HOME:-$HOME/.local/share}/advina/mignon-icon-theme"
+    if [ -d "$src/.git" ]; then
+        git -C "$src" pull --quiet --ff-only || warn "could not update the icons"
+    else
+        mkdir -p "$(dirname "$src")"
+        git clone --quiet --depth 1 https://github.com/igorfmoraes/Mignon-icon-theme "$src" ||
+            { warn "could not download the icons (advina uses its own badges meanwhile)"; return 0; }
+    fi
+    # Its installer asks about updates on a terminal: no terminal, no question.
+    (cd "$src" && bash ./install.sh </dev/null >/dev/null) || warn "could not install the icons"
 }
 
 # NVIDIA's own driver needs kernel modesetting for any Wayland desktop.

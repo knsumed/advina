@@ -284,36 +284,7 @@ fn data_dirs() -> Vec<PathBuf> {
 
 /// A picture file for an icon name (or path, or file:// URI).
 pub fn icon_file(name: &str) -> Option<PathBuf> {
-    let name = name.strip_prefix("file://").unwrap_or(name);
-    if name.is_empty() {
-        return None;
-    }
-    let p = std::path::Path::new(name);
-    if p.is_absolute() {
-        return p.exists().then(|| p.to_path_buf());
-    }
-    let sizes = ["scalable", "256x256", "128x128", "96x96", "64x64", "48x48", "512x512", "32x32"];
-    for dir in data_dirs() {
-        for theme in ["hicolor", "Adwaita", "breeze", "Papirus"] {
-            for size in sizes {
-                for kind in ["apps", "status", "devices", "categories", "mimetypes", "places"] {
-                    for ext in ["svg", "png"] {
-                        let f = dir.join(format!("icons/{theme}/{size}/{kind}/{name}.{ext}"));
-                        if f.exists() {
-                            return Some(f);
-                        }
-                    }
-                }
-            }
-        }
-        for ext in ["svg", "png"] {
-            let f = dir.join(format!("pixmaps/{name}.{ext}"));
-            if f.exists() {
-                return Some(f);
-            }
-        }
-    }
-    None
+    crate::icons::lookup(name)
 }
 
 /// The icon of an app from its .desktop file (by file name or app name).

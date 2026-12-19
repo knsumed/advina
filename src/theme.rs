@@ -75,6 +75,28 @@ pub struct Config {
     pub widget_music: String,
     pub widget_weather: String,
     pub widget_lyrics: String,
+    /// Icon theme for app logos (folder name in an icons directory).
+    pub icon_theme: String,
+    /// Cursor theme ("" = the system's) and size.
+    pub cursor_theme: String,
+    pub cursor_size: u32,
+    /// The dock: on/off, edge (bottom, left, right), and when it shows:
+    /// "always", "intellihide" (hides when a window touches it) or "autohide".
+    pub dock: bool,
+    pub dock_position: String,
+    pub dock_mode: String,
+    /// Pinned apps, by .desktop file name without `.desktop`.
+    pub dock_pinned: Vec<String>,
+    /// Game mode: turned on by hand, on by itself for fullscreen windows,
+    /// and what it does.
+    pub game_mode: bool,
+    pub game_auto: bool,
+    pub game_quiet: bool,
+    pub game_no_animations: bool,
+    pub game_pause_widgets: bool,
+    pub game_performance: bool,
+    /// Terminal for apps that need one ("" = Advine).
+    pub terminal: String,
 }
 
 impl Default for Config {
@@ -116,6 +138,20 @@ impl Default for Config {
             widget_music: String::new(),
             widget_weather: String::new(),
             widget_lyrics: String::new(),
+            icon_theme: crate::icons::DEFAULT_THEME.into(),
+            cursor_theme: String::new(),
+            cursor_size: 24,
+            dock: false,
+            dock_position: "bottom".into(),
+            dock_mode: "intellihide".into(),
+            dock_pinned: Vec::new(),
+            game_mode: false,
+            game_auto: true,
+            game_quiet: true,
+            game_no_animations: true,
+            game_pause_widgets: true,
+            game_performance: true,
+            terminal: String::new(),
         }
     }
 }

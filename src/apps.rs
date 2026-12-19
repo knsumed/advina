@@ -3,17 +3,26 @@
 
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct App {
     pub name: String,
     pub exec: String,
     pub terminal: bool,
+    /// `Icon=`: a name in the icon theme, or a file.
+    pub icon: String,
+    /// The .desktop file name without `.desktop` (e.g. `org.gnome.Nautilus`).
+    pub id: String,
+    /// `StartupWMClass=`: how its windows call themselves, when not `id`.
+    pub wm_class: String,
+    /// `MimeType=`: kinds of files it opens.
+    pub mime: Vec<String>,
 }
 
 /// Parses the `[Desktop Entry]` group of a `.desktop` file.
 pub fn parse_desktop(text: &str) -> Option<App> {
     let mut in_entry = false;
     let (mut name, mut exec, mut terminal, mut hidden) = (None, None, false, false);
+    let (mut icon, mut wm_class, mut mime) = (String::new(), String::new(), Vec::new());
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with('[') {
@@ -28,6 +37,9 @@ pub fn parse_desktop(text: &str) -> Option<App> {
                 "Name" => name = Some(v.trim().to_string()),
                 "Exec" => exec = Some(clean_exec(v.trim())),
                 "Terminal" => terminal = v.trim() == "true",
+                "Icon" => icon = v.trim().to_string(),
+                "StartupWMClass" => wm_class = v.trim().to_string(),
+                "MimeType" => mime = v.split(';').map(str::trim).filter(|m| !m.is_empty()).map(String::from).collect(),
                 "NoDisplay" | "Hidden" => hidden |= v.trim() == "true",
                 "Type" if v.trim() != "Application" => hidden = true,
                 _ => {}
@@ -37,7 +49,7 @@ pub fn parse_desktop(text: &str) -> Option<App> {
     if hidden {
         return None;
     }
-    Some(App { name: name?, exec: exec?, terminal })
+    Some(App { name: name?, exec: exec?, terminal, icon, wm_class, mime, id: String::new() })
 }
 
 /// Removes the `%f %U …` field codes from an Exec line.
@@ -48,7 +60,7 @@ pub fn clean_exec(exec: &str) -> String {
         .join(" ")
 }
 
-fn data_dirs() -> Vec<PathBuf> {
+pub fn data_dirs() -> Vec<PathBuf> {
     let mut v = Vec::new();
     if let Some(h) = std::env::var_os("XDG_DATA_HOME") {
         v.push(PathBuf::from(h));
@@ -71,7 +83,8 @@ pub fn installed() -> Vec<App> {
         let Ok(rd) = std::fs::read_dir(dir.join("applications")) else { continue };
         for e in rd.flatten() {
             if e.path().extension().is_some_and(|x| x == "desktop") {
-                if let Some(a) = std::fs::read_to_string(e.path()).ok().and_then(|t| parse_desktop(&t)) {
+                if let Some(mut a) = std::fs::read_to_string(e.path()).ok().and_then(|t| parse_desktop(&t)) {
+                    a.id = e.path().file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
                     if !apps.iter().any(|b| b.name == a.name) {
                         apps.push(a);
                     }
@@ -128,13 +141,14 @@ mod tests {
     use super::*;
 
     fn app(n: &str) -> App {
-        App { name: n.into(), exec: n.to_lowercase(), terminal: false }
+        App { name: n.into(), exec: n.to_lowercase(), ..Default::default() }
     }
 
     #[test]
     fn desktop_file() {
-        let t = "[Desktop Entry]\nType=Application\nName=Spotify\nExec=spotify %U\n[Desktop Action new]\nName=Other\n";
-        assert_eq!(parse_desktop(t), Some(App { name: "Spotify".into(), exec: "spotify".into(), terminal: false }));
+        let t = "[Desktop Entry]\nType=Application\nName=Spotify\nExec=spotify %U\nIcon=spotify-client\nMimeType=x-scheme-handler/spotify;\n[Desktop Action new]\nName=Other\n";
+        let want = App { name: "Spotify".into(), exec: "spotify".into(), icon: "spotify-client".into(), mime: vec!["x-scheme-handler/spotify".into()], ..Default::default() };
+        assert_eq!(parse_desktop(t), Some(want));
         assert_eq!(parse_desktop("[Desktop Entry]\nName=X\nExec=x\nNoDisplay=true"), None);
     }
 

@@ -287,6 +287,10 @@ fn title<'a>(p: Palette, t: &'a str) -> Element<'a, Msg> {
 }
 
 fn app_icon<'a>(s: &Store, id: &str, name: &str, size: f32) -> Element<'a, Msg> {
+    // The pastel logo from the icon theme when it has one for this app.
+    if let Some(path) = crate::icons::lookup(id) {
+        return super::icon_file(&path, size);
+    }
     match s.pics.get(id).cloned().flatten() {
         Some(Pic::Raster(h)) => image(h).width(size).height(size).content_fit(ContentFit::Contain).into(),
         Some(Pic::Vector(h)) => svg(h).width(size).height(size).into(),
