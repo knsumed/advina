@@ -44,9 +44,9 @@ detect_distro() {
 
 # What it takes to build advina, then what the desktop uses at run time
 # (those are tried one by one, a missing one only gives a warning).
-RUNTIME_ARCH="wf-recorder gnome-keyring pipewire pipewire-audio pipewire-pulse wireplumber brightnessctl networkmanager bluez bluez-utils playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-cursors xdg-desktop-portal-gtk xdg-desktop-portal-wlr xorg-xwayland libnotify flatpak pciutils"
-RUNTIME_FEDORA="wf-recorder gnome-keyring pipewire pipewire-pulseaudio wireplumber brightnessctl NetworkManager bluez playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-cursor-theme xdg-desktop-portal-gtk xdg-desktop-portal-wlr xorg-x11-server-Xwayland libnotify flatpak pciutils"
-RUNTIME_DEBIAN="wf-recorder gnome-keyring libpam-gnome-keyring pipewire pipewire-pulse libspa-0.2-bluetooth wireplumber brightnessctl network-manager bluez playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-icon-theme dbus-user-session xdg-desktop-portal-gtk xdg-desktop-portal-wlr xwayland libnotify-bin flatpak pciutils"
+RUNTIME_ARCH="polkit-gnome wf-recorder gnome-keyring pipewire pipewire-audio pipewire-pulse wireplumber brightnessctl networkmanager bluez bluez-utils playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-cursors xdg-desktop-portal-gtk xdg-desktop-portal-wlr xorg-xwayland libnotify flatpak pciutils"
+RUNTIME_FEDORA="polkit-gnome wf-recorder gnome-keyring pipewire pipewire-pulseaudio wireplumber brightnessctl NetworkManager bluez playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-cursor-theme xdg-desktop-portal-gtk xdg-desktop-portal-wlr xorg-x11-server-Xwayland libnotify flatpak pciutils"
+RUNTIME_DEBIAN="policykit-1-gnome wf-recorder gnome-keyring libpam-gnome-keyring pipewire pipewire-pulse libspa-0.2-bluetooth wireplumber brightnessctl network-manager bluez playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-icon-theme dbus-user-session xdg-desktop-portal-gtk xdg-desktop-portal-wlr xwayland libnotify-bin flatpak pciutils"
 
 install_packages() {
     case "$1" in
@@ -394,6 +394,13 @@ nvidia_flatpak() {
     echo "  Updating Flatpak apps and their NVIDIA driver copy..."
     flatpak update --user -y --noninteractive >/dev/null 2>&1 || true
     $SUDO flatpak update -y --noninteractive >/dev/null 2>&1 || true
+    # Sober (Roblox) picks a driver that cannot show on screen unless it is
+    # told to use NVIDIA's (vinegarhq/sober#1332).
+    if flatpak info org.vinegarhq.Sober >/dev/null 2>&1 || flatpak info --user org.vinegarhq.Sober >/dev/null 2>&1; then
+        flatpak override --user --env=__NV_PRIME_RENDER_OFFLOAD=1 --env=__GLX_VENDOR_LIBRARY_NAME=nvidia \
+            --env=VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json org.vinegarhq.Sober 2>/dev/null &&
+            echo "  Sober: set to use the NVIDIA driver."
+    fi
 }
 
 main "$@"

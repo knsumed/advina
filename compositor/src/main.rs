@@ -176,6 +176,11 @@ fn start_greeter(wm: &Wm) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+const POLKIT_AGENT: &str = "for a in /usr/lib/polkit-kde-authentication-agent-1 /usr/libexec/polkit-kde-authentication-agent-1 \
+    /usr/lib/x86_64-linux-gnu/libexec/polkit-kde-authentication-agent-1 /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 \
+    /usr/libexec/polkit-gnome-authentication-agent-1 /usr/lib/mate-polkit/polkit-mate-authentication-agent-1 \
+    /usr/libexec/polkit-mate-authentication-agent-1 /usr/bin/lxqt-policykit-agent; do [ -x \"$a\" ] && exec \"$a\"; done";
+
 /// The shell and the little helpers that come with the session.
 fn startup(wm: &Wm) {
     let run = |cmd: &str| actions::spawn(&["sh".into(), "-c".into(), cmd.into()], &wm.socket_name);
@@ -190,6 +195,9 @@ fn startup(wm: &Wm) {
     // system's, the XDG way).
     run("advina autostart");
     run("command -v cliphist >/dev/null && wl-paste --watch cliphist store");
+    // The password window apps use to ask for admin rights (saving a
+    // system file, installing for all users...): the first one installed.
+    run(POLKIT_AGENT);
     if let Ok(extra) = std::env::var("ADVINA_WM_STARTUP") {
         run(&extra);
     }

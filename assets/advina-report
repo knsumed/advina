@@ -53,6 +53,9 @@ run() { printf '$ %s\n' "$*"; "$@" 2>&1 || true; }
     run systemctl is-active bluetooth.service
     run rfkill list bluetooth
     run bluetoothctl show
+    echo "remembered: $(tr '\n' ' ' < "${XDG_STATE_HOME:-$HOME/.local/state}/advina/bluetooth" 2>/dev/null)"
+    echo "paused this session: $(cat "${XDG_RUNTIME_DIR:-/tmp}/advina-bt-paused" 2>/dev/null)"
+    pgrep -af "advina autostart" || echo "the reconnect watcher (advina autostart) is not running"
     for mac in $(bluetoothctl devices Paired 2>/dev/null | awk '{print $2}'); do run bluetoothctl info "$mac"; done
     ls -d /usr/lib/spa-0.2/bluez5 /usr/lib64/spa-0.2/bluez5 /usr/lib/*-linux-gnu/spa-0.2/bluez5 2>/dev/null || echo "no PipeWire Bluetooth module"
     run systemctl --user is-active pipewire.service wireplumber.service pipewire-pulse.service

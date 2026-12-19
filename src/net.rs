@@ -604,6 +604,7 @@ pub fn watch() {
     if crate::sys::already_running("bt-watch") {
         return;
     }
+    crate::sys::log_line("bluetooth: watching for remembered devices");
     let display = std::env::var_os("XDG_RUNTIME_DIR").zip(std::env::var_os("WAYLAND_DISPLAY")).map(|(d, w)| std::path::PathBuf::from(d).join(w));
     let mut tries: std::collections::HashMap<String, (u32, Instant)> = std::collections::HashMap::new();
     let mut trusted: Vec<String> = Vec::new();
@@ -643,11 +644,16 @@ pub fn watch() {
             if fails > 0 && last.elapsed() < retry_after(fails) {
                 continue;
             }
-            let (ok, text) = run_all("bluetoothctl", &["connect", mac], Duration::from_secs(10));
-            if ok || text.contains("Connection successful") {
+            // Headphones take a while to set up their sound once found.
+            let (ok, text) = run_all("bluetoothctl", &["connect", mac], Duration::from_secs(25));
+            if ok || text.contains("Connection successful") || connected(mac) {
                 tries.remove(mac);
                 crate::sys::log_line(&format!("bluetooth: {mac} connected again"));
             } else {
+                if fails < 3 {
+                    let why = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no answer").trim().to_string();
+                    crate::sys::log_line(&format!("bluetooth: {mac} not reachable yet ({why})"));
+                }
                 tries.insert(mac.clone(), (fails + 1, Instant::now()));
             }
         }
