@@ -50,11 +50,13 @@ install:
 	install -Dm644 assets/advina-store.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina-store.svg
 	install -Dm644 assets/advina-terminal.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina-terminal.svg
 	install -Dm644 assets/advina-sys-monitor.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina-sys-monitor.svg
+	install -Dm644 assets/advina-editor.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina-editor.svg
 	install -Dm644 assets/advina-settings.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-settings.desktop
 	install -Dm644 assets/advina-store.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-store.desktop
 	install -Dm644 assets/advina-files.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-files.desktop
 	install -Dm644 assets/advina-terminal.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-terminal.desktop
 	install -Dm644 assets/advina-sys-monitor.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-sys-monitor.desktop
+	install -Dm644 assets/advina-editor.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-editor.desktop
 	install -Dm644 $(PAMFILE) $(DESTDIR)$(PAMDIR)/advina-lock
 	install -Dm644 assets/portals/advina-portals.conf $(DESTDIR)$(PORTALDIR)/advina-portals.conf
 	install -Dm644 assets/portals/xdpw-advina $(DESTDIR)$(XDGCONFDIR)/xdg-desktop-portal-wlr/advina
@@ -67,7 +69,7 @@ uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/advina $(DESTDIR)$(PREFIX)/bin/advina-compositor $(DESTDIR)$(PREFIX)/bin/advina-wm $(DESTDIR)$(PREFIX)/bin/advina-session $(DESTDIR)$(PREFIX)/bin/advina-use-greeter $(DESTDIR)$(PREFIX)/bin/advina-admin $(DESTDIR)$(PREFIX)/bin/advina-report $(DESTDIR)$(PREFIX)/bin/advina-update
 	rm -f $(DESTDIR)$(SESSIONDIR)/advina.desktop $(DESTDIR)$(PAMDIR)/advina-lock
 	rm -f $(DESTDIR)$(PORTALDIR)/advina-portals.conf $(DESTDIR)$(XDGCONFDIR)/xdg-desktop-portal-wlr/advina
-	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina-store.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina-terminal.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina-sys-monitor.svg $(DESTDIR)$(PREFIX)/share/applications/advina-sys-monitor.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-settings.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-store.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-files.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-terminal.desktop
+	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina-store.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina-terminal.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina-sys-monitor.svg $(DESTDIR)$(PREFIX)/share/applications/advina-sys-monitor.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-editor.desktop $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina-editor.svg $(DESTDIR)$(PREFIX)/share/applications/advina-settings.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-store.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-files.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-terminal.desktop
 	rm -rf $(DESTDIR)$(PREFIX)/share/advina $(DESTDIR)$(PREFIX)/share/doc/advina
 	rm -rf $(DESTDIR)$(PREFIX)/share/licenses/advina $(DESTDIR)$(PREFIX)/share/fonts/advina
 

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Text Editor
+Comment=Write and edit text files and code
+Exec=advina editor %F
+Icon=advina-editor
+Categories=Utility;TextEditor;Development;
+Keywords=text;editor;code;notepad;kate;gedit;write;txt;
+MimeType=text/plain;text/markdown;text/x-csrc;text/x-chdr;text/x-c++src;text/x-python;text/x-rust;text/x-shellscript;application/x-shellscript;application/json;application/toml;application/xml;text/xml;text/css;text/javascript;application/javascript;text/x-log;application/x-yaml;text/x-makefile;text/x-patch;
+StartupWMClass=advina-editor

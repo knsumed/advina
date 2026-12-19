@@ -13,7 +13,7 @@ name = "advina"
 path = "src/main.rs"
 
 [dependencies]
-iced = { version = "0.14", features = ["canvas", "svg", "image", "tokio"] }
+iced = { version = "0.14", features = ["canvas", "svg", "image", "tokio", "highlighter"] }
 iced_layershell = "0.19"
 iced_term = "0.8"
 serde = { version = "1", features = ["derive"] }

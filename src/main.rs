@@ -142,6 +142,15 @@ fn main() {
             }
             Ok(())
         }
+        "editor" => {
+            // Several editor windows may be open at once.
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            if let Err(e) = ui::editor::run(args) {
+                eprintln!("advina editor: {e}");
+                std::process::exit(1);
+            }
+            Ok(())
+        }
         "terminal" => {
             // Several terminal windows may be open at once.
             let args: Vec<String> = std::env::args().skip(2).collect();

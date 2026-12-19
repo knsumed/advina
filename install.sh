@@ -149,6 +149,15 @@ main() {
             warn "could not add Flathub (the Store adds it when it opens)"
     fi
 
+    # The Text Editor opens text files: set once, so a later choice stays.
+    if [ ! -e "$CONFIG_DIR/advina/editor-default" ] && command -v xdg-mime >/dev/null; then
+        for m in text/plain text/markdown text/x-log text/x-csrc text/x-c++src text/x-python text/x-rust \
+            text/x-shellscript application/x-shellscript application/json application/toml application/x-yaml; do
+            xdg-mime default advina-editor.desktop "$m" 2>/dev/null || true
+        done
+        touch "$CONFIG_DIR/advina/editor-default"
+    fi
+
     # Where it was built from and installed to, for advina-update.
     printf 'SRC_DIR=%s\nPREFIX=%s\n' "$SRC_DIR" "$PREFIX" >"$CONFIG_DIR/advina/install"
 

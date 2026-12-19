@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 736 736" width="128" height="128">
+  <!-- The Text Editor: lines of text and a pencil on a rounded screen, like the Terminal. -->
+  <rect width="736" height="736" rx="168" fill="#8A6A55"/>
+  <rect x="34" y="34" width="668" height="668" rx="140" fill="#24252F"/>
+  <path d="M150 220H430M150 310H380M150 400H300M150 490H250" stroke="#C08C70" stroke-width="34" stroke-linecap="round"/>
+  <path d="M330 590L360 490L540 310L620 390L440 570Z" fill="#E9B896"/>
+  <path d="M560 290L590 260A28 28 0 0 1 630 260L660 290A28 28 0 0 1 660 330L640 350Z" fill="#E9B896"/>
+</svg>

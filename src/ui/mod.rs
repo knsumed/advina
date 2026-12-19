@@ -4,6 +4,7 @@
 pub mod bar;
 pub mod connect;
 pub mod dock;
+pub mod editor;
 pub mod files;
 pub mod greeter;
 pub mod lock;
@@ -180,7 +181,7 @@ pub fn logo_svg(accent: Color) -> String {
 /// advina's own apps whose icons take their colours from the theme (the
 /// Store and the Terminal), drawn again when the settings change.
 pub fn themed_icon(id: &str) -> Option<svg::Handle> {
-    type Cache = Option<(Option<std::time::SystemTime>, [svg::Handle; 3])>;
+    type Cache = Option<(Option<std::time::SystemTime>, [svg::Handle; 4])>;
     thread_local! {
         static CACHE: std::cell::RefCell<Cache> = const { std::cell::RefCell::new(None) };
     }
@@ -188,6 +189,7 @@ pub fn themed_icon(id: &str) -> Option<svg::Handle> {
         "advina-store" => 0,
         "advina-terminal" => 1,
         "advina-sys-monitor" => 2,
+        "advina-editor" => 3,
         _ => return None,
     };
     let now = crate::theme::Config::modified();
@@ -195,7 +197,7 @@ pub fn themed_icon(id: &str) -> Option<svg::Handle> {
         if !c.as_ref().is_some_and(|(when, _)| *when == now) {
             let p = Palette::from_config(&crate::theme::Config::load());
             let handle = |text: String| svg::Handle::from_memory(text.into_bytes());
-            *c = Some((now, [handle(store_svg(&p)), handle(terminal_svg(&p)), handle(sys_monitor_svg(&p))]));
+            *c = Some((now, [handle(store_svg(&p)), handle(terminal_svg(&p)), handle(sys_monitor_svg(&p)), handle(editor_svg(&p))]));
         }
         c.as_ref().map(|(_, h)| h[i].clone())
     })
@@ -208,6 +210,18 @@ pub fn sys_monitor_svg(p: &Palette) -> String {
     let shade = |k: f32| Palette::hex_of(Color { r: a.r * k, g: a.g * k, b: a.b * k, a: 1.0 });
     // Keep in step with assets/advina-sys-monitor.svg.
     include_str!("../../assets/advina-sys-monitor.svg")
+        .replace("#8A6A55", &shade(0.6))
+        .replace("#C08C70", &shade(0.8))
+        .replace("#E9B896", &Palette::hex_of(a))
+        .replace("#24252F", &Palette::hex_of(p.s0))
+}
+
+/// The Text Editor icon's SVG, styled like the System Monitor.
+pub fn editor_svg(p: &Palette) -> String {
+    let a = p.accent;
+    let shade = |k: f32| Palette::hex_of(Color { r: a.r * k, g: a.g * k, b: a.b * k, a: 1.0 });
+    // Keep in step with assets/advina-editor.svg.
+    include_str!("../../assets/advina-editor.svg")
         .replace("#8A6A55", &shade(0.6))
         .replace("#C08C70", &shade(0.8))
         .replace("#E9B896", &Palette::hex_of(a))
