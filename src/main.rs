@@ -23,6 +23,7 @@ mod widgetdata;
 mod flatpak;
 mod greetd;
 mod icons;
+mod misc;
 mod net;
 mod notify;
 mod pam;
@@ -61,6 +62,10 @@ fn main() {
     }
     let result = match cmd.as_str() {
         "bar" => ui::bar::run(),
+        "autostart" => {
+            misc::run_startup_apps();
+            return;
+        }
         "notifications" => {
             // One notification service per session.
             if sys::already_running("notifications") {

@@ -71,6 +71,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let display: Display<Wm> = Display::new()?;
     let seat = if nested { "winit".to_string() } else { "seat0".to_string() };
     let state = Wm::new(&mut event_loop, display, &seat);
+    // The pointer picture chosen in Settings, for us and for every app
+    // started from here (a change shows at the next login).
+    if !state.theme.cursor_theme.is_empty() {
+        std::env::set_var("XCURSOR_THEME", &state.theme.cursor_theme);
+    }
+    std::env::set_var("XCURSOR_SIZE", state.theme.cursor_size.to_string());
+    state.theme.export_terminal();
     let mut data = CalloopData { state, udev: None };
 
     if nested {
@@ -172,6 +179,9 @@ fn startup(wm: &Wm) {
     run("advina dock");
     // The welcome shows only until it has been finished once.
     run("advina welcome --first-run");
+    // Apps set to start with the session (~/.config/autostart and the
+    // system's, the XDG way).
+    run("advina autostart");
     run("command -v cliphist >/dev/null && wl-paste --watch cliphist store");
     if let Ok(extra) = std::env::var("ADVINA_WM_STARTUP") {
         run(&extra);

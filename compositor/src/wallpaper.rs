@@ -263,6 +263,7 @@ impl Wm {
             self.displays_dirty = true;
         }
         crate::appicon::set_theme(&self.theme.icon_theme);
+        self.theme.export_terminal();
         // Game mode settings may have changed (and `animations` with them).
         self.update_game_mode();
         self.needs_redraw = true;

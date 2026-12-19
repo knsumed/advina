@@ -31,9 +31,10 @@ enum Section {
     Notifications,
     Privacy,
     Dock,
+    Misc,
 }
 
-const SECTIONS: [(Section, &str, &str); 14] = [
+const SECTIONS: [(Section, &str, &str); 15] = [
     (Section::Appearance, "Appearance", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 3v18"),
     (Section::Display, "Display", "M6 4h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM8 21h8M12 17v4"),
     (Section::Sound, "Sound", "M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"),
@@ -46,6 +47,7 @@ const SECTIONS: [(Section, &str, &str); 14] = [
     (Section::Time, "Date & language", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3 2"),
     (Section::Privacy, "Privacy & security", "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"),
     (Section::Users, "Users", "M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM4 21a8 8 0 0 1 16 0"),
+    (Section::Misc, "Misc", "M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"),
     (Section::Power, "Power", "M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"),
     (Section::About, "About", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 11v5M12 7.5h.01"),
 ];
@@ -80,6 +82,8 @@ struct Settings {
     fonts: Vec<String>,
     /// Installed apps (for the dock and default apps).
     apps: Vec<crate::apps::App>,
+    /// Settings > Misc: what is read from outside advina's config.
+    misc: Misc,
     // Live system state.
     volume: Option<(u8, bool)>,
     brightness: Option<u8>,
@@ -193,6 +197,15 @@ enum Msg {
     /// Move a pinned app up (-1) or down (+1), or take it out.
     PinMove(usize, i32),
     Unpin(usize),
+    MiscLoaded(Box<Misc>),
+    /// The default app (by name) for kind n of `misc::KINDS`.
+    DefaultApp(usize, String),
+    StartupOn(String, bool),
+    StartupRemove(String),
+    /// Start this app (by name) with the session.
+    StartupAdd(String),
+    /// Icon theme, pointer theme or pointer size: also handed to GTK and Qt.
+    Look(&'static str, Val),
     Opacity(u8),
     WOpacity(u8),
     Speed(f64),
@@ -342,6 +355,7 @@ impl Settings {
             ssid: None,
             networks: Vec::new(),
             apps: Vec::new(),
+            misc: Misc::default(),
             devices: Vec::new(),
             bt_service: true,
             wifi_scanning: false,
@@ -367,7 +381,7 @@ impl Settings {
         };
         s.place = s.cfg.weather_place.clone();
         let load = bg(|| Loaded { thumbs: wallpaper_thumbs(), fonts: installed_fonts(), apps: crate::apps::installed() }, |l| Msg::Loaded(Box::new(l)));
-        (s, Task::batch([load, read_sys()]))
+        (s, Task::batch([load, read_sys(), read_misc()]))
     }
 
     fn hold(&mut self, what: &'static str) {
@@ -424,6 +438,29 @@ pub struct Loaded {
     thumbs: Vec<(String, String, image::Handle)>,
     fonts: Vec<String>,
     apps: Vec<crate::apps::App>,
+}
+
+/// Settings > Misc: startup apps, default apps, terminals and themes found.
+#[derive(Debug, Clone, Default)]
+pub struct Misc {
+    startup: Vec<crate::misc::Startup>,
+    defaults: Vec<Option<String>>,
+    terminals: Vec<String>,
+    icon_themes: Vec<String>,
+    cursor_themes: Vec<String>,
+}
+
+fn read_misc() -> Task<Msg> {
+    bg(
+        || Misc {
+            startup: crate::misc::startup_apps(),
+            defaults: crate::misc::defaults(),
+            terminals: crate::misc::terminals(),
+            icon_themes: crate::icons::installed_themes(),
+            cursor_themes: crate::icons::installed_cursor_themes(),
+        },
+        |m| Msg::MiscLoaded(Box::new(m)),
+    )
 }
 
 /// The system state the pages show, read off the UI thread, all tools at once.
@@ -498,6 +535,40 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
             if on {
                 sys::spawn(&sys::self_exe(), &["dock"]);
             }
+        }
+        Msg::MiscLoaded(m) => s.misc = *m,
+        Msg::DefaultApp(k, name) => {
+            if let Some(app) = s.apps.iter().find(|a| a.name == name) {
+                if let Err(e) = crate::misc::set_default(k, &app.id) {
+                    eprintln!("advina settings: default app: {e}");
+                }
+                if let Some(d) = s.misc.defaults.get_mut(k) {
+                    *d = Some(app.id.clone());
+                }
+            }
+        }
+        Msg::StartupOn(file, on) => {
+            if let Err(e) = crate::misc::set_startup_enabled(&file, on) {
+                eprintln!("advina settings: startup app: {e}");
+            }
+            return read_misc();
+        }
+        Msg::StartupRemove(file) => {
+            let _ = crate::misc::remove_startup(&file);
+            return read_misc();
+        }
+        Msg::StartupAdd(name) => {
+            if let Some(app) = s.apps.iter().find(|a| a.name == name) {
+                if let Err(e) = crate::misc::add_startup(app) {
+                    eprintln!("advina settings: startup app: {e}");
+                }
+            }
+            return read_misc();
+        }
+        Msg::Look(key, v) => {
+            s.set(key, v);
+            let (icons, cursor, size) = (s.cfg.icon_theme.clone(), s.cfg.cursor_theme.clone(), s.cfg.cursor_size);
+            std::thread::spawn(move || crate::misc::apply_look(&icons, &cursor, size));
         }
         Msg::PinMove(i, d) => {
             let mut v = s.cfg.dock_pinned.clone();
@@ -1691,6 +1762,94 @@ fn dock(s: &Settings) -> Element<'_, Msg> {
     page.push(group(p, "Pinned apps", rows)).into()
 }
 
+fn misc_page(s: &Settings) -> Element<'_, Msg> {
+    let p = s.p;
+    let c = &s.cfg;
+    let mut page = column![title(p, "Misc")].spacing(22);
+
+    // Game mode.
+    let game = |key: &'static str| move |on: bool| Msg::Set(key, Val::Bool(on));
+    let mut rows = vec![
+        line(p, "Game mode", Some("On by hand (also from the quick panel)".into()), switch(p, c.game_mode, game("game_mode"))),
+        line(p, "Turn on for full-screen apps", Some("Games and videos in full screen (F11) turn it on by themselves".into()), switch(p, c.game_auto, game("game_auto"))),
+    ];
+    rows.push(text("While a game is on:").size(13).color(p.muted).into());
+    rows.push(line(p, "Hold notifications", Some("Urgent ones still show".into()), switch(p, c.game_quiet, game("game_quiet"))));
+    rows.push(line(p, "No animations", None, switch(p, c.game_no_animations, game("game_no_animations"))));
+    rows.push(line(p, "Pause the widgets", None, switch(p, c.game_pause_widgets, game("game_pause_widgets"))));
+    rows.push(line(p, "Performance power mode", Some("Back to the previous mode afterwards".into()), switch(p, c.game_performance, game("game_performance"))));
+    page = page.push(group(p, "Game mode", rows));
+
+    // Default apps.
+    let mut rows: Vec<Element<Msg>> = Vec::new();
+    let terminal_name = |t: &str| if t.is_empty() { "advina Terminal".to_string() } else { t.to_string() };
+    let mut terms: Vec<String> = s.misc.terminals.iter().map(|t| terminal_name(t)).collect();
+    let current = terminal_name(&c.terminal);
+    if !terms.contains(&current) {
+        terms.push(current.clone());
+    }
+    rows.push(line(
+        p,
+        "Terminal",
+        None,
+        pick_list(terms, Some(current), |t| Msg::Set("terminal", Val::Str(if t == "advina Terminal" { String::new() } else { t }))).text_size(14).width(240).into(),
+    ));
+    for (k, (label, _)) in crate::misc::KINDS.iter().enumerate() {
+        let names: Vec<String> = crate::misc::candidates(&s.apps, k).iter().map(|a| a.name.clone()).collect();
+        let now = s.misc.defaults.get(k).cloned().flatten().and_then(|id| s.apps.iter().find(|a| a.id == id).map(|a| a.name.clone()));
+        let control: Element<Msg> = if names.is_empty() {
+            text("No app installed for this").size(13).color(p.muted).into()
+        } else {
+            pick_list(names, now, move |n| Msg::DefaultApp(k, n)).placeholder("Choose…").text_size(14).width(240).into()
+        };
+        rows.push(line(p, label, None, control));
+    }
+    page = page.push(group(p, "Default apps", rows));
+
+    // Startup apps.
+    let mut rows: Vec<Element<Msg>> = Vec::new();
+    for a in &s.misc.startup {
+        let file = a.file.clone();
+        let mut controls = row![].spacing(8).align_y(Alignment::Center);
+        if a.user_only {
+            controls = controls.push(small_button(p, "Remove", false, Some(Msg::StartupRemove(file.clone()))));
+        }
+        controls = controls.push(switch(p, a.enabled, move |on| Msg::StartupOn(file.clone(), on)));
+        rows.push(line(p, &a.name, None, controls.into()));
+    }
+    if rows.is_empty() {
+        rows.push(text("Nothing starts with the session yet").size(13).color(p.muted).into());
+    }
+    let names: Vec<String> = s.apps.iter().filter(|a| !s.misc.startup.iter().any(|st| st.file == format!("{}.desktop", a.id))).map(|a| a.name.clone()).collect();
+    rows.push(line(p, "Add an app", Some("It starts at the next login".into()), pick_list(names, None::<String>, Msg::StartupAdd).placeholder("Choose…").text_size(14).width(240).into()));
+    page = page.push(group(p, "Startup apps", rows));
+
+    // Icons and pointer.
+    let mut icon_themes = s.misc.icon_themes.clone();
+    if !icon_themes.contains(&c.icon_theme) {
+        icon_themes.insert(0, c.icon_theme.clone());
+    }
+    let mut cursors: Vec<String> = vec!["System default".into()];
+    cursors.extend(s.misc.cursor_themes.iter().cloned());
+    let cursor_now = if c.cursor_theme.is_empty() { "System default".to_string() } else { c.cursor_theme.clone() };
+    let size_now = match c.cursor_size {
+        0..=27 => "24",
+        28..=39 => "32",
+        _ => "48",
+    };
+    page = page.push(group(p, "Icons & pointer", vec![
+        line(p, "Icon theme", Some("Apps pick it up when they start again".into()), pick_list(icon_themes, Some(c.icon_theme.clone()), |t| Msg::Look("icon_theme", Val::Str(t))).text_size(14).width(240).into()),
+        line(
+            p,
+            "Pointer",
+            Some("Changes at the next login".into()),
+            pick_list(cursors, Some(cursor_now), |t| Msg::Look("cursor_theme", Val::Str(if t == "System default" { String::new() } else { t }))).text_size(14).width(240).into(),
+        ),
+        line(p, "Pointer size", None, segmented(p, &[("24", "Normal"), ("32", "Large"), ("48", "Larger")], size_now, |v| Msg::Look("cursor_size", Val::Int(v.parse().unwrap_or(24))))),
+    ]));
+    page.into()
+}
+
 fn privacy(s: &Settings) -> Element<'_, Msg> {
     let p = s.p;
     let lock = match s.cfg.lock_after {
@@ -1770,6 +1929,7 @@ fn view(s: &Settings) -> Element<'_, Msg> {
         Section::Notifications => notifications(s),
         Section::Privacy => privacy(s),
         Section::Dock => dock(s),
+        Section::Misc => misc_page(s),
         Section::About => about_page(s),
     };
     let page = container(scrollable(container(page).padding([24, 32]).max_width(720)).height(Length::Fill)).width(Length::Fill);

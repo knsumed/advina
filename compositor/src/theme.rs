@@ -22,6 +22,7 @@ struct Config {
     icon_theme: String,
     cursor_theme: String,
     cursor_size: u32,
+    terminal: String,
     game_mode: bool,
     game_auto: bool,
     game_quiet: bool,
@@ -49,6 +50,7 @@ impl Default for Config {
             icon_theme: "Mignon-pastel".into(),
             cursor_theme: String::new(),
             cursor_size: 24,
+            terminal: String::new(),
             game_mode: false,
             game_auto: true,
             game_quiet: true,
@@ -101,6 +103,8 @@ pub struct Theme {
     pub icon_theme: String,
     pub cursor_theme: String,
     pub cursor_size: u32,
+    /// The terminal chosen in Settings (empty: advina's own).
+    pub terminal: String,
     /// Game mode turned on by hand; on by itself for fullscreen windows.
     pub game_mode: bool,
     pub game_auto: bool,
@@ -203,11 +207,27 @@ impl Theme {
             icon_theme: cfg.icon_theme,
             cursor_theme: cfg.cursor_theme,
             cursor_size: if (8..=256).contains(&cfg.cursor_size) { cfg.cursor_size } else { 24 },
+            terminal: cfg.terminal.trim().to_string(),
             game_mode: cfg.game_mode,
             game_auto: cfg.game_auto,
             game_quiet: cfg.game_quiet,
             game_no_animations: cfg.game_no_animations,
             game_performance: cfg.game_performance,
+        }
+    }
+
+    /// Tell what we start which terminal to open (Super+Return, apps that
+    /// run in a terminal): the one chosen in Settings, else advina's own.
+    /// One set in ~/.config/advina/environment is left alone unless a
+    /// terminal is chosen in Settings.
+    pub fn export_terminal(&self) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static OURS: AtomicBool = AtomicBool::new(false);
+        if !self.terminal.is_empty() {
+            std::env::set_var("ADVINA_TERMINAL", &self.terminal);
+            OURS.store(true, Ordering::Relaxed);
+        } else if OURS.swap(false, Ordering::Relaxed) {
+            std::env::remove_var("ADVINA_TERMINAL");
         }
     }
 
