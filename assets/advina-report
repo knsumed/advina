@@ -49,7 +49,7 @@ run() { printf '$ %s\n' "$*"; "$@" 2>&1 || true; }
     run brightnessctl -m
     ls /sys/class/power_supply 2>/dev/null
     ls "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" 2>/dev/null | grep -E '^advina-.*pid$|^pipewire|^bus$'
-    for f in session.log session.old.log; do
+    for f in session.log session.old.log popups.log; do
         section "$f (last 200 lines)"
         if [ -f "$STATE/$f" ]; then tail -n 200 "$STATE/$f"; else echo "none"; fi
     done

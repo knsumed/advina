@@ -382,7 +382,37 @@ pub fn add_wallpaper() -> Option<String> {
 }
 
 pub fn open_popup(name: &str) {
-    spawn(&self_exe(), &[name]);
+    // What a popup prints (an error, a crash) goes to popups.log, which
+    // advina-report gathers.
+    let log = popup_log();
+    let exe = self_exe();
+    let stamp = chrono::Local::now().format("%H:%M:%S");
+    if let Some(mut f) = log.as_ref().and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()) {
+        use std::io::Write;
+        let _ = writeln!(f, "[{stamp}] open {name} ({exe})");
+    }
+    let err = log
+        .as_ref()
+        .and_then(|p| std::fs::OpenOptions::new().append(true).open(p).ok())
+        .map(Stdio::from)
+        .unwrap_or_else(Stdio::null);
+    if let Err(e) = Command::new(&exe).arg(name).stdin(Stdio::null()).stdout(Stdio::null()).stderr(err).spawn() {
+        if let Some(mut f) = log.and_then(|p| std::fs::OpenOptions::new().append(true).open(p).ok()) {
+            use std::io::Write;
+            let _ = writeln!(f, "[{stamp}] could not start {exe} {name}: {e}");
+        }
+    }
+}
+
+/// ~/.local/state/advina/popups.log, kept small.
+fn popup_log() -> Option<PathBuf> {
+    let dir = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|| crate::files::home().join(".local/state")).join("advina");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join("popups.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 256 * 1024) {
+        let _ = std::fs::rename(&path, dir.join("popups.old.log"));
+    }
+    Some(path)
 }
 
 // ---------- clipboard history (cliphist)
