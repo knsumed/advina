@@ -1,7 +1,7 @@
 //! Screen recording (`advina record`, Alt+Super+C): the first press starts
 //! recording the screen with the computer's sound into Videos/Screen
 //! recordings, the next one stops and saves it. wf-recorder does the work;
-//! the bar shows a red dot while it runs.
+//! the bar shows a small red ball next to the workspaces while it runs.
 
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -31,16 +31,6 @@ pub fn recording_since() -> Option<SystemTime> {
     let meta = std::fs::metadata(pid_file()).ok()?;
     running()?;
     meta.modified().ok()
-}
-
-/// "1:05", "12:40", "1:02:03".
-pub fn elapsed_label(secs: u64) -> String {
-    let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
-    if h > 0 {
-        format!("{h}:{m:02}:{s:02}")
-    } else {
-        format!("{m}:{s:02}")
-    }
 }
 
 /// Where a recording started now goes.
@@ -155,9 +145,6 @@ mod tests {
 
     #[test]
     fn labels_and_names() {
-        assert_eq!(elapsed_label(5), "0:05");
-        assert_eq!(elapsed_label(65), "1:05");
-        assert_eq!(elapsed_label(3723), "1:02:03");
         let t = chrono::TimeZone::with_ymd_and_hms(&chrono::Local, 2026, 12, 19, 15, 4, 9).unwrap();
         assert_eq!(new_path(std::path::Path::new("/v"), t), PathBuf::from("/v/Screen recordings/Recording 2026-12-19 15-04-09.mp4"));
     }

@@ -49,6 +49,9 @@ run() { printf '$ %s\n' "$*"; "$@" 2>&1 || true; }
     run brightnessctl -m
     ls /sys/class/power_supply 2>/dev/null
     ls "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" 2>/dev/null | grep -E '^advina-.*pid$|^pipewire|^bus$'
+    section "Screen recording"
+    command -v wf-recorder || echo "wf-recorder is not installed"
+    tail -n 40 "${XDG_RUNTIME_DIR:-/tmp}/advina-record.log" 2>/dev/null || echo "no recording tried this session"
     section "Bluetooth"
     run systemctl is-active bluetooth.service
     run rfkill list bluetooth

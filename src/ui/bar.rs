@@ -17,8 +17,8 @@ struct Bar {
     battery: Option<u8>,
     workspaces: Vec<(u8, bool)>,
     modified: Option<std::time::SystemTime>,
-    /// "1:05" while the screen is being recorded.
-    rec: Option<String>,
+    /// Seconds since the screen recording started, while it runs.
+    rec: Option<u64>,
 }
 
 #[to_layer_message]
@@ -61,7 +61,7 @@ fn update(b: &mut Bar, m: Msg) -> Task<Msg> {
             }
         }
         Msg::Check => {
-            b.rec = crate::record::recording_since().map(|t| crate::record::elapsed_label(t.elapsed().map(|d| d.as_secs()).unwrap_or(0)));
+            b.rec = crate::record::recording_since().map(|t| t.elapsed().map(|d| d.as_secs()).unwrap_or(0));
             let modified = Config::modified();
             if modified != b.modified {
                 b.modified = modified;
@@ -112,10 +112,17 @@ fn view(b: &Bar) -> Element<'_, Msg> {
                     let (w, h) = if vertical { (h, w) } else { (w, h) };
                     button(Space::new().width(w).height(h)).padding(0).style(pill(p, on, p.s3, 4.0)).on_press(Msg::Workspace(i)).into()
                 };
+                // While the screen is recorded: a small red ball (blinking)
+                // next to the workspaces; a click stops the recording.
+                let rec = b.rec.as_ref().map(|secs| -> Element<Msg> {
+                    let lit = secs % 2 == 0;
+                    let red = iced::Color { a: if lit { 1.0 } else { 0.45 }, ..iced::Color::from_rgb8(0xe0, 0x4f, 0x4f) };
+                    button(Space::new().width(10).height(10)).padding(0).style(pill(p, false, red, 5.0)).on_press(Msg::StopRecording).into()
+                });
                 let dots: Element<Msg> = if vertical {
-                    column(b.workspaces.iter().map(|&(i, on)| dot(i, on))).spacing(6).align_x(Alignment::Center).into()
+                    column(b.workspaces.iter().map(|&(i, on)| dot(i, on))).push(rec).spacing(6).align_x(Alignment::Center).into()
                 } else {
-                    row(b.workspaces.iter().map(|&(i, on)| dot(i, on))).spacing(6).align_y(Alignment::Center).into()
+                    row(b.workspaces.iter().map(|&(i, on)| dot(i, on))).push(rec).spacing(6).align_y(Alignment::Center).into()
                 };
                 container(dots).padding(if vertical { [10, 11] } else { [11, 10] }).style(super::card(p.s1, 15.0)).into()
             }
@@ -151,17 +158,9 @@ fn view(b: &Bar) -> Element<'_, Msg> {
     };
 
     let (start, end) = b.cfg.bar_layout();
-    // A red dot and the time while recording the screen; a click stops it.
-    let red = iced::Color::from_rgb8(0xe0, 0x5a, 0x5a);
-    let rec: Option<Element<Msg>> = b.rec.as_ref().map(|t| {
-        let dot = container(Space::new().width(10).height(10)).style(super::card(red, 5.0));
-        let content: Element<Msg> = if vertical { dot.into() } else { row![dot, text(t.clone()).size(13)].spacing(7).align_y(Alignment::Center).into() };
-        button(content).padding(if vertical { [10, 10] } else { [6, 12] }).style(pill(p, false, p.s1, 15.0)).on_press(Msg::StopRecording).into()
-    });
     let content: Element<Msg> = if vertical {
         column(start.iter().map(|id| item(id)))
             .push(Space::new().height(Length::Fill))
-            .push(rec)
             .extend(end.iter().map(|id| item(id)))
             .spacing(8)
             .padding([12, 5])
@@ -171,7 +170,6 @@ fn view(b: &Bar) -> Element<'_, Msg> {
     } else {
         row(start.iter().map(|id| item(id)))
             .push(Space::new().width(Length::Fill))
-            .push(rec)
             .extend(end.iter().map(|id| item(id)))
             .spacing(8)
             .padding([5, 12])
