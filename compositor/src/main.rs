@@ -8,6 +8,7 @@
 //! inside another desktop it opens as a window, which is handy for testing.
 
 mod actions;
+mod appicon;
 mod deco;
 mod grabs;
 mod handlers;
@@ -15,6 +16,9 @@ mod input;
 mod displays;
 mod ipc;
 mod lock;
+mod overlay;
+mod overview;
+mod screenshot;
 mod render;
 mod state;
 mod theme;

@@ -111,6 +111,9 @@ impl Wm {
                 }
                 return FilterResult::Forward;
             }
+            if let Some(result) = wm.modal_key(mods, sym, &handle.raw_syms(), state, is_super) {
+                return result;
+            }
             if state == KeyState::Pressed {
                 if is_super {
                     wm.super_alone = true;
@@ -150,6 +153,10 @@ impl Wm {
         if self.locked {
             self.focus_lock_surface();
             pointer.button(self, &ButtonEvent { button, state, serial, time });
+            pointer.frame(self);
+            return;
+        }
+        if self.modal() && !pointer.is_grabbed() && self.modal_button(button, state, pos) {
             pointer.frame(self);
             return;
         }
@@ -319,6 +326,13 @@ impl Wm {
 
     fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
         self.update_hover(pos);
+        if self.shot.select.is_some() {
+            self.select_motion(pos);
+        } else if self.overview.is_some() {
+            self.overview_motion(pos);
+        } else if self.switcher.is_some() {
+            self.switcher_hover(pos);
+        }
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().unwrap();
         let under = self.surface_under(pos);
@@ -340,6 +354,149 @@ impl Wm {
             }
         }
         best
+    }
+}
+
+impl Wm {
+    /// Keys while the switcher, overview or screenshot selection is open.
+    /// `None`: not handled here, go on as usual.
+    fn modal_key(
+        &mut self,
+        mods: &smithay::input::keyboard::ModifiersState,
+        sym: smithay::input::keyboard::Keysym,
+        raw_syms: &[smithay::input::keyboard::Keysym],
+        state: KeyState,
+        is_super: bool,
+    ) -> Option<FilterResult<Action>> {
+        let raw = sym.raw();
+        let pressed = state == KeyState::Pressed;
+        let k = keysyms::KEY_Escape;
+        if self.shot.select.is_some() {
+            if !pressed {
+                return Some(FilterResult::Forward);
+            }
+            return Some(FilterResult::Intercept(match raw {
+                x if x == k => Action::SelectCancel,
+                keysyms::KEY_Return | keysyms::KEY_KP_Enter | keysyms::KEY_space => Action::SelectWhole,
+                _ => Action::Nothing,
+            }));
+        }
+        if self.switcher.is_some() {
+            let alt_key = raw == keysyms::KEY_Alt_L || raw == keysyms::KEY_Alt_R || raw == keysyms::KEY_Meta_L || raw == keysyms::KEY_Meta_R;
+            if (!pressed && alt_key) || !mods.alt {
+                return Some(FilterResult::Intercept(Action::SwitcherCommit));
+            }
+            if !pressed {
+                return Some(FilterResult::Forward);
+            }
+            return Some(FilterResult::Intercept(match raw {
+                keysyms::KEY_Tab => Action::SwitcherStep(if mods.shift { -1 } else { 1 }),
+                keysyms::KEY_ISO_Left_Tab | keysyms::KEY_Left | keysyms::KEY_Up => Action::SwitcherStep(-1),
+                keysyms::KEY_Right | keysyms::KEY_Down | keysyms::KEY_grave => Action::SwitcherStep(1),
+                keysyms::KEY_Return | keysyms::KEY_KP_Enter => Action::SwitcherCommit,
+                x if x == k => Action::SwitcherCancel,
+                _ => Action::Nothing,
+            }));
+        }
+        if self.overview.is_some() {
+            if !pressed {
+                if is_super && self.super_alone {
+                    // Tapping Super closes the overview.
+                    self.super_alone = false;
+                    return Some(FilterResult::Intercept(Action::Overview));
+                }
+                return Some(FilterResult::Forward);
+            }
+            if is_super {
+                self.super_alone = true;
+                return Some(FilterResult::Forward);
+            }
+            self.super_alone = false;
+            let found = shortcut(mods, sym).or_else(|| raw_syms.iter().find_map(|s| shortcut(mods, *s)));
+            let action = match (raw, found) {
+                (x, _) if x == k => Action::Overview,
+                (_, Some(a @ (Action::Overview | Action::Workspace(_) | Action::WorkspaceBy(_) | Action::Screenshot(_)))) => a,
+                (_, Some(Action::Switcher(_))) => Action::Nothing,
+                (_, Some(a)) => {
+                    self.overview = None;
+                    a
+                }
+                (keysyms::KEY_Left, None) => Action::OverviewArrow(-1, 0),
+                (keysyms::KEY_Right, None) => Action::OverviewArrow(1, 0),
+                (keysyms::KEY_Up, None) => Action::OverviewArrow(0, -1),
+                (keysyms::KEY_Down, None) => Action::OverviewArrow(0, 1),
+                (keysyms::KEY_Tab, None) => Action::OverviewArrow(1, 0),
+                (keysyms::KEY_Return | keysyms::KEY_KP_Enter | keysyms::KEY_space, None) => Action::OverviewEnter,
+                (_, None) => {
+                    // Digits switch workspace, with or without Super.
+                    let n = raw_syms.iter().chain(std::iter::once(&sym)).find_map(|s| digit_key(s.raw()));
+                    match n {
+                        Some(n) if n >= 1 && n <= crate::state::WORKSPACES => Action::Workspace(n - 1),
+                        _ => Action::Nothing,
+                    }
+                }
+            };
+            return Some(FilterResult::Intercept(action));
+        }
+        None
+    }
+
+    /// Mouse buttons while a compositor screen is open. True when used up.
+    fn modal_button(&mut self, button: u32, state: ButtonState, pos: Point<f64, Logical>) -> bool {
+        let pressed = state == ButtonState::Pressed;
+        let left = button == BTN_LEFT;
+        if self.shot.select.is_some() {
+            self.select_button(pressed, left);
+            return true;
+        }
+        if self.switcher.is_some() {
+            if pressed && left {
+                if let Some(i) = self.switcher_tile_at(pos) {
+                    if let Some(s) = self.switcher.as_mut() {
+                        s.index = i;
+                    }
+                    self.switcher_commit();
+                }
+            }
+            return true;
+        }
+        if self.overview.is_some() {
+            // The bar and its popups still work.
+            let pressing = self.overview.as_ref().map(|o| o.press.is_some()).unwrap_or(false);
+            if self.surface_under(pos).is_some() && !pressing {
+                return false;
+            }
+            self.overview_button(pressed, left);
+            return true;
+        }
+        false
+    }
+
+    fn switcher_tile_at(&self, pos: Point<f64, Logical>) -> Option<usize> {
+        let s = self.switcher.as_ref()?;
+        let geo = self.space.output_geometry(&s.output)?;
+        let (_, tiles) = crate::overview::switcher_layout(geo.size, s.items.len());
+        let p = pos.to_i32_round() - geo.loc;
+        tiles.iter().position(|t| t.contains(p))
+    }
+
+    fn switcher_hover(&mut self, pos: Point<f64, Logical>) {
+        if let Some(i) = self.switcher_tile_at(pos) {
+            if let Some(s) = self.switcher.as_mut() {
+                if s.index != i {
+                    s.index = i;
+                    self.redraw();
+                }
+            }
+        }
+    }
+}
+
+fn digit_key(raw: u32) -> Option<usize> {
+    match raw {
+        keysyms::KEY_1..=keysyms::KEY_9 => Some((raw - keysyms::KEY_0) as usize),
+        keysyms::KEY_KP_1..=keysyms::KEY_KP_9 => Some((raw - keysyms::KEY_KP_0) as usize),
+        _ => None,
     }
 }
 

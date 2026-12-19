@@ -7,6 +7,8 @@
 //!   quit            -> log out
 //!   reload          -> re-read config.toml and displays.toml
 //!   outputs         -> the screens, as one line of JSON (see displays.rs)
+//!   screenshot [area|screen|window] -> take a screenshot
+//!   overview        -> open or close the overview (Super+A)
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
@@ -69,6 +71,21 @@ pub fn handle_command(wm: &mut Wm, cmd: &str) -> String {
             "ok\n".into()
         }
         Some("outputs") => serde_json::to_string(&wm.outputs_info()).unwrap_or_default() + "\n",
+        Some("screenshot") => {
+            use crate::screenshot::Kind;
+            let kind = match parts.next() {
+                Some("area") | None => Kind::Area,
+                Some("screen") => Kind::Screen,
+                Some("window") => Kind::Window,
+                _ => return "error: screenshot area|screen|window\n".into(),
+            };
+            wm.run(Action::Screenshot(kind));
+            "ok\n".into()
+        }
+        Some("overview") => {
+            wm.run(Action::Overview);
+            "ok\n".into()
+        }
         Some("close") => {
             wm.run(Action::Close);
             "ok\n".into()

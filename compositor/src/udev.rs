@@ -640,6 +640,8 @@ fn render_screen(data: &mut CalloopData, node: DrmNode, crtc: crtc::Handle) {
         }
         Err(e) => warn!("render: {e}"),
     }
+    drop(elements);
+    crate::screenshot::capture_if_requested(&mut renderer, wm, &output);
     send_frames(wm, &output);
 }
 

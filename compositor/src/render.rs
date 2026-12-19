@@ -4,7 +4,8 @@
 use smithay::{
     backend::renderer::{
         element::{
-            memory::MemoryRenderBufferRenderElement, surface::WaylandSurfaceRenderElement, AsRenderElements, Kind,
+            memory::MemoryRenderBufferRenderElement, surface::WaylandSurfaceRenderElement, utils::RescaleRenderElement,
+            AsRenderElements, Kind,
         },
         ImportAll, ImportMem, Renderer, Texture,
     },
@@ -21,6 +22,7 @@ smithay::backend::renderer::element::render_elements! {
     pub WmElement<R> where R: ImportAll + ImportMem;
     Surface=WaylandSurfaceRenderElement<R>,
     Memory=MemoryRenderBufferRenderElement<R>,
+    Scaled=RescaleRenderElement<WaylandSurfaceRenderElement<R>>,
 }
 
 impl<R: Renderer> std::fmt::Debug for WmElement<R> {
@@ -28,6 +30,7 @@ impl<R: Renderer> std::fmt::Debug for WmElement<R> {
         match self {
             Self::Surface(e) => f.debug_tuple("Surface").field(e).finish(),
             Self::Memory(e) => f.debug_tuple("Memory").field(e).finish(),
+            Self::Scaled(e) => f.debug_tuple("Scaled").field(e).finish(),
             Self::_GenericCatcher(_) => f.write_str("_GenericCatcher"),
         }
     }
@@ -69,8 +72,13 @@ where
     let Some(output_geo) = wm.space.output_geometry(output) else { return front };
     let scale = Scale::from(output.current_scale().fractional_scale());
     let mut out = front;
+    if !crate::screenshot::CAPTURING.with(|c| c.get()) {
+        out.extend(crate::overview::front_elements(wm, renderer, output));
+    }
     let to_phys = |p: Point<i32, smithay::utils::Logical>| -> Point<i32, Physical> { (p - output_geo.loc).to_physical_precise_round(scale) };
 
+    // Built before the layer map is locked below (the overview reads it too).
+    let overview = crate::overview::overview_elements(wm, renderer, output);
     let layers = layer_map_for_output(output);
     let push_layer = |out: &mut Vec<WmElement<R>>, renderer: &mut R, which: Layer| {
         for l in layers.layers_on(which).rev() {
@@ -91,9 +99,14 @@ where
         push_layer(&mut out, renderer, Layer::Top);
     }
 
+    // The overview replaces the windows on its screen.
+    let show_windows = overview.is_none();
+    if let Some(ov) = overview {
+        out.extend(ov);
+    }
     let focused = wm.focused_window();
     let mut animating = false;
-    for w in wm.space.elements().rev() {
+    for w in wm.space.elements().rev().filter(|_| show_windows) {
         let Some(loc) = wm.space.element_location(w) else { continue };
         let alpha = if wm.theme.animations { deco::open_alpha(w) } else { 1.0 };
         animating |= alpha < 1.0;

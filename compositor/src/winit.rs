@@ -91,6 +91,7 @@ pub fn init_winit(
                     let _ = damage_tracker.render_output(renderer, &mut framebuffer, 0, &elements, clear);
                 }
                 backend.submit(Some(&[damage])).unwrap();
+                crate::screenshot::capture_if_requested(backend.renderer(), state, &output);
 
                 state.space.elements().for_each(|window| {
                     window.send_frame(

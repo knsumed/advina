@@ -82,7 +82,19 @@ Les dépôts sont construits par `.github/workflows/release.yml` à chaque tag
 | Super+Q, Alt+F4 | Fermer la fenêtre |
 | Super+1…4 | Aller au bureau 1…4 |
 | Super+Shift+1…4 | Déplacer la fenêtre vers un bureau |
-| Alt+Tab | Changer de fenêtre |
+| Alt+Tab, Alt+Shift+Tab | Changer d'appli (icône et nom) |
+| Super+A, Super+Tab | Aperçu : toutes les fenêtres, glisser une fenêtre sur un bureau |
+| Ctrl+Shift+S, Super+Shift+S, Shift+Impr | Capture d'une zone (ou d'une fenêtre d'un clic) |
+| Impr | Capture de l'écran |
+| Alt+Impr | Capture de la fenêtre active |
+| Super+← / Super+→ | Fenêtre sur la moitié gauche / droite |
+| Super+↑ / Super+↓ | Agrandir / restaurer ou réduire |
+| Super+D | Afficher le bureau (encore une fois pour revenir) |
+| Super+C | Centrer la fenêtre |
+| Super+Ctrl+← / → , Super+Page préc./suiv. | Bureau précédent / suivant |
+| Super+E | Dossier personnel |
+| Ctrl+Alt+T | Terminal |
+| Ctrl+Alt+Suppr | Menu d'alimentation |
 | Super+F / double-clic sur le titre | Agrandir |
 | Super+Shift+F | Plein écran |
 | Super+M | Réduire |
@@ -93,6 +105,9 @@ Les dépôts sont construits par `.github/workflows/release.yml` à chaque tag
 | Super+L | Verrouiller |
 | Super+Shift+E | Quitter la session |
 | Ctrl+Alt+F1…F12 | Changer de console |
+
+Les captures sont enregistrées dans `Images/Screenshots` (dossier
+`XDG_PICTURES_DIR`) et copiées dans le presse-papiers (image PNG).
 
 Les chiffres marchent aussi en AZERTY (&, é, ", ').
 
@@ -224,8 +239,7 @@ verrouillage, les Réglages, l'assistant de bienvenue et les apps X11
 (`advina-compositor --nested`).
 
 Pas encore : le mode matériel (`--tty`) est écrit mais **pas encore testé sur
-une vraie machine** ; l'aperçu Super+A, la capture d'écran,
-Fichiers, les widgets. Merci
+une vraie machine** ; Fichiers, les widgets, les notifications. Merci
 d'ouvrir une issue si quelque chose casse.
 
 ## Développement

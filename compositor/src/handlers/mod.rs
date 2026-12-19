@@ -45,7 +45,7 @@ delegate_seat!(Wm);
 //
 
 impl SelectionHandler for Wm {
-    type SelectionUserData = ();
+    type SelectionUserData = crate::screenshot::Clip;
 
     fn new_selection(
         &mut self,
@@ -53,6 +53,10 @@ impl SelectionHandler for Wm {
         source: Option<smithay::wayland::selection::SelectionSource>,
         _seat: Seat<Self>,
     ) {
+        // An app copied something: our screenshot is no longer the clipboard.
+        if ty == smithay::wayland::selection::SelectionTarget::Clipboard {
+            self.shot.clip_image = None;
+        }
         if let Some(xwm) = self.xwm.as_mut() {
             if let Err(e) = xwm.new_selection(ty, source.map(|s| s.mime_types())) {
                 tracing::debug!("clipboard to X11 apps: {e}");
@@ -66,8 +70,14 @@ impl SelectionHandler for Wm {
         mime_type: String,
         fd: std::os::fd::OwnedFd,
         _seat: Seat<Self>,
-        _user_data: &(),
+        user_data: &crate::screenshot::Clip,
     ) {
+        if let crate::screenshot::Clip::Image(png) = user_data {
+            if mime_type == "image/png" {
+                crate::screenshot::write_clip(png.clone(), fd);
+            }
+            return;
+        }
         // A Wayland app pastes what an X11 app copied.
         if let Some(xwm) = self.xwm.as_mut() {
             if let Err(e) = xwm.send_selection(ty, mime_type, fd, self.loop_handle.clone()) {

@@ -321,6 +321,14 @@ impl XwmHandler for Wm {
     }
 
     fn send_selection(&mut self, _xwm: XwmId, selection: SelectionTarget, mime_type: String, fd: OwnedFd) {
+        if selection == SelectionTarget::Clipboard {
+            if let Some(png) = self.shot.clip_image.clone() {
+                if mime_type == "image/png" {
+                    crate::screenshot::write_clip(png, fd);
+                }
+                return;
+            }
+        }
         let seat = &self.seat;
         let res = match selection {
             SelectionTarget::Clipboard => request_data_device_client_selection(seat, mime_type, fd).map_err(|e| e.to_string()),
@@ -334,8 +342,11 @@ impl XwmHandler for Wm {
     fn new_selection(&mut self, _xwm: XwmId, selection: SelectionTarget, mime_types: Vec<String>) {
         let dh = &self.display_handle;
         match selection {
-            SelectionTarget::Clipboard => set_data_device_selection(dh, &self.seat, mime_types, ()),
-            SelectionTarget::Primary => set_primary_selection(dh, &self.seat, mime_types, ()),
+            SelectionTarget::Clipboard => {
+                self.shot.clip_image = None;
+                set_data_device_selection(dh, &self.seat, mime_types, crate::screenshot::Clip::X11)
+            }
+            SelectionTarget::Primary => set_primary_selection(dh, &self.seat, mime_types, crate::screenshot::Clip::X11),
         }
     }
 

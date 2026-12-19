@@ -112,6 +112,15 @@ pub struct Wm {
     pub x11_overlays: Vec<smithay::xwayland::X11Surface>,
     /// The mouse button held right now, if any (X11 apps ask to move while it is).
     pub button_down: Option<u32>,
+
+    /// Alt+Tab list, while Alt is held.
+    pub switcher: Option<crate::overview::Switcher>,
+    /// Super+A: every window of the workspace side by side.
+    pub overview: Option<crate::overview::Overview>,
+    /// Screenshot selection, pending capture, toast and flash.
+    pub shot: crate::screenshot::Shots,
+    /// Windows put away by Super+D, to bring back.
+    pub show_desktop: Vec<Window>,
 }
 
 impl Wm {
@@ -190,6 +199,10 @@ impl Wm {
             xwayland_shell_state,
             x11_overlays: Vec::new(),
             button_down: None,
+            switcher: None,
+            overview: None,
+            shot: crate::screenshot::Shots { tx: crate::screenshot::init(&event_loop.handle()), ..Default::default() },
+            show_desktop: Vec::new(),
         }
     }
 
@@ -249,6 +262,9 @@ impl Wm {
             .or_else(|| self.x11_overlay_under(pos))
             .or_else(|| in_layer(Layer::Top))
             .or_else(|| {
+                if self.modal() {
+                    return None;
+                }
                 // Windows from the top: a title bar or resize edge hides what is below.
                 for window in self.space.elements().rev() {
                     let Some(loc) = self.space.element_location(window) else { continue };
@@ -262,8 +278,8 @@ impl Wm {
                 }
                 None
             })
-            .or_else(|| in_layer(Layer::Bottom))
-            .or_else(|| in_layer(Layer::Background))
+            .or_else(|| in_layer(Layer::Bottom).filter(|_| !self.modal()))
+            .or_else(|| in_layer(Layer::Background).filter(|_| !self.modal()))
     }
 
     pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {

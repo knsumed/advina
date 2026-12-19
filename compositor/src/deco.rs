@@ -214,7 +214,7 @@ fn corner_coverage(x: f32, y: f32, w: f32) -> f32 {
     (r - d + 0.5).clamp(0.0, 1.0)
 }
 
-fn blend(px: &mut [u8], w: usize, x: usize, y: usize, c: [u8; 4], cov: f32) {
+pub fn blend(px: &mut [u8], w: usize, x: usize, y: usize, c: [u8; 4], cov: f32) {
     if cov <= 0.0 {
         return;
     }
@@ -226,7 +226,7 @@ fn blend(px: &mut [u8], w: usize, x: usize, y: usize, c: [u8; 4], cov: f32) {
     px[i + 3] = (255.0 * a + px[i + 3] as f32 * (1.0 - a)).round() as u8;
 }
 
-fn circle(px: &mut [u8], w: usize, h: usize, cx: f32, cy: f32, r: f32, c: [u8; 4]) {
+pub fn circle(px: &mut [u8], w: usize, h: usize, cx: f32, cy: f32, r: f32, c: [u8; 4]) {
     let (x0, x1) = (((cx - r - 1.0).max(0.0)) as usize, ((cx + r + 1.0) as usize).min(w - 1));
     let (y0, y1) = (((cy - r - 1.0).max(0.0)) as usize, ((cy + r + 1.0) as usize).min(h - 1));
     for y in y0..=y1 {
@@ -237,7 +237,7 @@ fn circle(px: &mut [u8], w: usize, h: usize, cx: f32, cy: f32, r: f32, c: [u8; 4
     }
 }
 
-fn line(px: &mut [u8], w: usize, h: usize, a: (f32, f32), b: (f32, f32), width: f32, c: [u8; 4]) {
+pub fn line(px: &mut [u8], w: usize, h: usize, a: (f32, f32), b: (f32, f32), width: f32, c: [u8; 4]) {
     let (x0, x1) = (a.0.min(b.0) - width, a.0.max(b.0) + width);
     let (y0, y1) = (a.1.min(b.1) - width, a.1.max(b.1) + width);
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
@@ -254,7 +254,7 @@ fn line(px: &mut [u8], w: usize, h: usize, a: (f32, f32), b: (f32, f32), width: 
 
 /// Centred text, cut with "…" when it does not fit between the buttons.
 #[allow(clippy::too_many_arguments)]
-fn text(px: &mut [u8], w: usize, h: usize, s: &str, font: &fontdue::Font, size: f32, color: [u8; 4], left: usize) {
+pub fn text(px: &mut [u8], w: usize, h: usize, s: &str, font: &fontdue::Font, size: f32, color: [u8; 4], left: usize) {
     let space = w.saturating_sub(left * 2);
     let mut chars: Vec<char> = s.chars().collect();
     let width_of = |cs: &[char]| cs.iter().map(|c| font.metrics(*c, size).advance_width).sum::<f32>();
@@ -400,7 +400,7 @@ pub fn paint_shadow(w: i32, h: i32, strength: f32) -> Vec<u8> {
 }
 
 /// Signed distance to a rounded rectangle (negative inside).
-fn rounded_rect_sdf(x: f32, y: f32, x0: f32, y0: f32, x1: f32, y1: f32, r: f32) -> f32 {
+pub fn rounded_rect_sdf(x: f32, y: f32, x0: f32, y0: f32, x1: f32, y1: f32, r: f32) -> f32 {
     let cx = (x0 + x1) / 2.0;
     let cy = (y0 + y1) / 2.0;
     let hx = (x1 - x0) / 2.0 - r;

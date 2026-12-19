@@ -28,6 +28,9 @@ impl SessionLockHandler for Wm {
         // A new lock replaces a previous one whose client went away.
         self.lock_surfaces.clear();
         self.locked = true;
+        self.switcher = None;
+        self.overview = None;
+        self.shot.select = None;
         self.hover = None;
         self.super_alone = false;
         let serial = SERIAL_COUNTER.next_serial();

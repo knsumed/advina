@@ -16,13 +16,44 @@ pub enum Action {
     Close,
     Workspace(usize),
     MoveToWorkspace(usize),
-    CycleWindows,
     ToggleMaximize,
     ToggleFullscreen,
     Minimize,
     Quit,
     /// Switch to virtual terminal N (Ctrl+Alt+F1..F12), real hardware only.
     Vt(i32),
+    /// Super+A / Super+Tab: open or close the overview.
+    Overview,
+    /// Alt+Tab (true: backwards with Shift).
+    Switcher(bool),
+    SwitcherStep(i32),
+    SwitcherCommit,
+    SwitcherCancel,
+    OverviewArrow(i32, i32),
+    OverviewEnter,
+    Screenshot(crate::screenshot::Kind),
+    SelectWhole,
+    SelectCancel,
+    /// Super+Left / Super+Right: fill half of the screen.
+    Snap(Side),
+    /// Super+Up.
+    Maximize,
+    /// Super+Down: restore a maximized or snapped window, else minimize.
+    RestoreOrMinimize,
+    /// Super+D: hide every window, again to bring them back.
+    ShowDesktop,
+    /// Super+Ctrl+Left/Right: previous or next workspace.
+    WorkspaceBy(i32),
+    /// Super+C: put the window in the middle of the screen.
+    Center,
+    /// Swallow the key.
+    Nothing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Side {
+    Left,
+    Right,
 }
 
 fn sh(cmd: &str) -> Action {
@@ -38,14 +69,30 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
     if mods.alt && !mods.logo && raw == keysyms::KEY_F4 {
         return Some(Action::Close);
     }
-    if mods.alt && !mods.logo && raw == keysyms::KEY_Tab {
-        return Some(Action::CycleWindows);
+    if mods.alt && !mods.logo && !mods.ctrl && (raw == keysyms::KEY_Tab || raw == keysyms::KEY_ISO_Left_Tab) {
+        return Some(Action::Switcher(mods.shift || raw == keysyms::KEY_ISO_Left_Tab));
     }
-    if mods.ctrl && mods.shift && !mods.logo && (raw == keysyms::KEY_S || raw == keysyms::KEY_s) {
-        return Some(sh("advina screenshot"));
+    use crate::screenshot::Kind;
+    let is_s = raw == keysyms::KEY_S || raw == keysyms::KEY_s;
+    if mods.shift && is_s && (mods.ctrl != mods.logo) && !mods.alt {
+        // Ctrl+Shift+S or Super+Shift+S: choose an area.
+        return Some(Action::Screenshot(Kind::Area));
     }
-    if raw == keysyms::KEY_Print {
-        return Some(sh("advina screenshot"));
+    if raw == keysyms::KEY_Print || raw == keysyms::KEY_Sys_Req {
+        return Some(Action::Screenshot(if mods.shift {
+            Kind::Area
+        } else if mods.alt {
+            Kind::Window
+        } else {
+            Kind::Screen
+        }));
+    }
+    if mods.ctrl && mods.alt && !mods.logo {
+        match raw {
+            keysyms::KEY_t | keysyms::KEY_T => return Some(sh("${TERMINAL:-foot}")),
+            keysyms::KEY_Delete | keysyms::KEY_KP_Delete => return Some(Action::Spawn(vec!["advina".into(), "power".into()])),
+            _ => {}
+        }
     }
     // Media keys work without modifiers.
     match raw {
@@ -68,8 +115,25 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
             return Some(if mods.shift { Action::MoveToWorkspace(n - 1) } else { Action::Workspace(n - 1) });
         }
     }
+    if mods.ctrl {
+        return match raw {
+            keysyms::KEY_Left | keysyms::KEY_KP_Left => Some(Action::WorkspaceBy(-1)),
+            keysyms::KEY_Right | keysyms::KEY_KP_Right => Some(Action::WorkspaceBy(1)),
+            _ => None,
+        };
+    }
     let action = match raw {
         keysyms::KEY_space => sh("advina search"),
+        keysyms::KEY_a | keysyms::KEY_A | keysyms::KEY_Tab => Action::Overview,
+        keysyms::KEY_Page_Up => Action::WorkspaceBy(-1),
+        keysyms::KEY_Page_Down => Action::WorkspaceBy(1),
+        keysyms::KEY_Left | keysyms::KEY_KP_Left => Action::Snap(Side::Left),
+        keysyms::KEY_Right | keysyms::KEY_KP_Right => Action::Snap(Side::Right),
+        keysyms::KEY_Up | keysyms::KEY_KP_Up => Action::Maximize,
+        keysyms::KEY_Down | keysyms::KEY_KP_Down => Action::RestoreOrMinimize,
+        keysyms::KEY_d | keysyms::KEY_D => Action::ShowDesktop,
+        keysyms::KEY_c | keysyms::KEY_C => Action::Center,
+        keysyms::KEY_e | keysyms::KEY_E if !mods.shift => sh("xdg-open \"$HOME\""),
         keysyms::KEY_q | keysyms::KEY_Q => Action::Close,
         keysyms::KEY_h | keysyms::KEY_H => sh("advina settings"),
         keysyms::KEY_w | keysyms::KEY_W => sh("advina wallpapers"),
@@ -132,12 +196,37 @@ impl Wm {
             }
             Action::Workspace(n) => self.switch_workspace(n),
             Action::MoveToWorkspace(n) => self.move_focused_to(n),
-            Action::CycleWindows => self.cycle_windows(),
             Action::ToggleMaximize => self.toggle_maximize(),
             Action::ToggleFullscreen => self.toggle_fullscreen(),
             Action::Minimize => self.minimize_focused(),
             Action::Quit => self.loop_signal.stop(),
             Action::Vt(_) => {} // handled by the hardware backend
+            Action::Overview => self.toggle_overview(),
+            Action::Switcher(back) => self.switcher_start(back),
+            Action::SwitcherStep(by) => self.switcher_step(by),
+            Action::SwitcherCommit => self.switcher_commit(),
+            Action::SwitcherCancel => self.switcher_cancel(),
+            Action::OverviewArrow(dx, dy) => self.overview_arrow(dx, dy),
+            Action::OverviewEnter => self.overview_enter(),
+            Action::Screenshot(kind) => self.screenshot(kind),
+            Action::SelectWhole => self.select_whole(),
+            Action::SelectCancel => self.select_cancel(),
+            Action::Snap(side) => self.snap(side),
+            Action::Maximize => {
+                if self.focused_window().map(|w| !crate::render::is_maximized(&w)).unwrap_or(false) {
+                    self.toggle_maximize();
+                }
+            }
+            Action::RestoreOrMinimize => self.restore_or_minimize(),
+            Action::ShowDesktop => self.toggle_show_desktop(),
+            Action::WorkspaceBy(d) => {
+                let n = self.workspace as i32 + d;
+                if n >= 0 && (n as usize) < WORKSPACES {
+                    self.switch_workspace(n as usize);
+                }
+            }
+            Action::Center => self.center_focused(),
+            Action::Nothing => {}
         }
         self.redraw();
     }
@@ -222,21 +311,6 @@ impl Wm {
         self.focus_window(top);
     }
 
-    /// Alt+Tab: bring back a minimized window first, otherwise bring the
-    /// bottom-most window to the front (cycles through all).
-    pub fn cycle_windows(&mut self) {
-        if let Some(i) = self.minimized.iter().rposition(|(_, _, ws)| *ws == self.workspace) {
-            let (w, loc, _) = self.minimized.remove(i);
-            self.space.map_element(w.clone(), loc, true);
-            self.focus_window(Some(w));
-            return;
-        }
-        let first = self.space.elements().next().cloned();
-        if self.space.elements().count() > 1 {
-            self.focus_window(first);
-        }
-    }
-
     pub fn minimize_focused(&mut self) {
         let Some(w) = self.focused_window() else { return };
         let loc = self.space.element_location(&w).unwrap_or_default();
@@ -284,6 +358,91 @@ impl Wm {
             set_window_state(&w, WindowState::Maximized, true, Some((area.size.w, area.size.h - title).into()), loc);
             self.space.map_element(w.clone(), loc, true);
         }
+    }
+
+    /// Fill the left or right half of the usable area.
+    pub fn snap(&mut self, side: Side) {
+        let Some(w) = self.focused_window() else { return };
+        let Some(key) = w.wl_surface().map(|s| s.into_owned()) else { return };
+        if crate::render::is_fullscreen(&w) {
+            return;
+        }
+        let area = self.usable_area();
+        let loc = self.space.element_location(&w).unwrap_or_default();
+        if crate::render::is_maximized(&w) {
+            set_window_state(&w, WindowState::Maximized, false, None, loc);
+        } else {
+            RESTORE.with(|r| {
+                r.borrow_mut().entry(key).or_insert(Rectangle::new(loc, w.geometry().size));
+            });
+        }
+        let title = if crate::deco::has_titlebar(&w) { crate::deco::TITLE_H } else { 0 };
+        let half = area.size.w / 2;
+        let x = match side {
+            Side::Left => area.loc.x,
+            Side::Right => area.loc.x + area.size.w - half,
+        };
+        let rect = Rectangle::new((x, area.loc.y + title).into(), (half, area.size.h - title).into());
+        set_tiled(&w, Some(side), rect);
+        self.space.map_element(w.clone(), rect.loc, true);
+    }
+
+    /// Super+Down: back to the size before maximize or snap, else minimize.
+    pub fn restore_or_minimize(&mut self) {
+        let Some(w) = self.focused_window() else { return };
+        if crate::render::is_maximized(&w) {
+            self.toggle_maximize();
+            return;
+        }
+        let key = w.wl_surface().map(|s| s.into_owned());
+        let restore = key.and_then(|k| RESTORE.with(|r| r.borrow_mut().remove(&k)));
+        match restore {
+            Some(rect) => {
+                set_tiled(&w, None, rect);
+                self.space.map_element(w.clone(), rect.loc, true);
+            }
+            None => self.minimize_focused(),
+        }
+    }
+
+    /// Super+D: put every window away; again (or any window shown) brings them back.
+    pub fn toggle_show_desktop(&mut self) {
+        let visible: Vec<Window> = self.space.elements().cloned().collect();
+        if visible.is_empty() {
+            for w in std::mem::take(&mut self.show_desktop) {
+                if let Some(i) = self.minimized.iter().position(|(m, _, ws)| *m == w && *ws == self.workspace) {
+                    let (w, loc, _) = self.minimized.remove(i);
+                    self.space.map_element(w, loc, true);
+                }
+            }
+            let top = self.top_window();
+            self.focus_window(top);
+            return;
+        }
+        for w in &visible {
+            let loc = self.space.element_location(w).unwrap_or_default();
+            self.space.unmap_elem(w);
+            self.minimized.push((w.clone(), loc, self.workspace));
+        }
+        self.show_desktop = visible;
+        self.focus_window(None);
+    }
+
+    pub fn center_focused(&mut self) {
+        let Some(w) = self.focused_window() else { return };
+        if crate::render::is_maximized(&w) || crate::render::is_fullscreen(&w) {
+            return;
+        }
+        let area = self.usable_area();
+        let size = w.geometry().size;
+        let title = if crate::deco::has_titlebar(&w) { crate::deco::TITLE_H } else { 0 };
+        let x = area.loc.x + (area.size.w - size.w) / 2;
+        let y = area.loc.y + title + (area.size.h - title - size.h) / 2;
+        let loc = Point::from((x.max(area.loc.x), y.max(area.loc.y + title)));
+        if let Some(x11) = w.x11_surface() {
+            let _ = x11.configure(Rectangle::new(loc, size));
+        }
+        self.space.map_element(w.clone(), loc, true);
     }
 
     /// Where a new window goes: centred in the usable area, cascading a bit.
@@ -337,6 +496,36 @@ mod tests {
     fn plain_keys_go_to_apps() {
         assert_eq!(shortcut(&mods(false, false), Keysym::from(keysyms::KEY_q)), None);
         assert_eq!(shortcut(&mods(true, false), Keysym::from(keysyms::KEY_q)), Some(Action::Close));
+    }
+}
+
+/// Give a window a size and place, telling Wayland apps which side it is
+/// tiled against (so they square those corners), or none to restore.
+fn set_tiled(w: &Window, side: Option<Side>, rect: Rectangle<i32, Logical>) {
+    if let Some(t) = w.toplevel() {
+        use xdg_toplevel::State;
+        t.with_pending_state(|s| {
+            for st in [State::TiledLeft, State::TiledRight, State::TiledTop, State::TiledBottom] {
+                s.states.unset(st);
+            }
+            match side {
+                Some(Side::Left) => {
+                    s.states.set(State::TiledLeft);
+                    s.states.set(State::TiledTop);
+                    s.states.set(State::TiledBottom);
+                }
+                Some(Side::Right) => {
+                    s.states.set(State::TiledRight);
+                    s.states.set(State::TiledTop);
+                    s.states.set(State::TiledBottom);
+                }
+                None => {}
+            }
+            s.size = Some(rect.size);
+        });
+        t.send_pending_configure();
+    } else if let Some(x) = w.x11_surface() {
+        let _ = x.configure(rect);
     }
 }
 
