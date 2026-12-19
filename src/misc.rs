@@ -167,15 +167,9 @@ pub fn remove_startup(file: &str) -> std::io::Result<()> {
 
 /// The kinds of file Settings offers a default app for: a label and the
 /// MIME types it sets (the first one decides which apps are offered).
-pub const KINDS: [(&str, &[&str]); 8] = [
+pub const KINDS: [(&str, &[&str]); 2] = [
     ("Web browser", &["x-scheme-handler/http", "x-scheme-handler/https", "text/html"]),
     ("Mail", &["x-scheme-handler/mailto"]),
-    ("Files", &["inode/directory"]),
-    ("Text", &["text/plain"]),
-    ("Images", &["image/png", "image/jpeg", "image/gif", "image/webp"]),
-    ("Music", &["audio/mpeg", "audio/flac", "audio/ogg", "audio/x-wav"]),
-    ("Video", &["video/mp4", "video/x-matroska", "video/webm"]),
-    ("PDF", &["application/pdf"]),
 ];
 
 fn mimeapps() -> PathBuf {
@@ -375,8 +369,8 @@ mod tests {
         assert_eq!(ini_default(&n, "image/png").as_deref(), Some("eog.desktop"));
         assert!(n.contains("[Added Associations]\ntext/plain=gedit.desktop;"));
         assert_eq!(n.matches("text/html=").count(), 1);
-        let fresh = ini_set_default("", KINDS[3].1, "kate");
-        assert_eq!(fresh, "[Default Applications]\ntext/plain=kate.desktop;\n");
+        let fresh = ini_set_default("", KINDS[1].1, "thunderbird");
+        assert_eq!(fresh, "[Default Applications]\nx-scheme-handler/mailto=thunderbird.desktop;\n");
     }
 
     #[test]
