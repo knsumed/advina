@@ -44,10 +44,16 @@ pub fn take_animating() -> bool {
 }
 
 pub fn is_maximized(w: &Window) -> bool {
+    if let Some(x) = w.x11_surface() {
+        return x.is_maximized();
+    }
     w.toplevel().map(|t| t.current_state().states.contains(xdg_toplevel::State::Maximized)).unwrap_or(false)
 }
 
 pub fn is_fullscreen(w: &Window) -> bool {
+    if let Some(x) = w.x11_surface() {
+        return x.is_fullscreen();
+    }
     w.toplevel().map(|t| t.current_state().states.contains(xdg_toplevel::State::Fullscreen)).unwrap_or(false)
 }
 
@@ -76,6 +82,11 @@ where
 
     let top_fullscreen = wm.space.elements().last().map(is_fullscreen).unwrap_or(false);
     push_layer(&mut out, renderer, Layer::Overlay);
+    // X11 menus and tooltips, above every window.
+    for x in wm.x11_overlays.iter().rev() {
+        let loc = to_phys(x.geometry().loc);
+        out.extend(AsRenderElements::<R>::render_elements::<WmElement<R>>(x, renderer, loc, scale, 1.0));
+    }
     if !top_fullscreen {
         push_layer(&mut out, renderer, Layer::Top);
     }

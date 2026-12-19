@@ -31,6 +31,7 @@ Requires:       libinput
 Requires:       libseat
 Requires:       libdrm
 Requires:       pam
+Recommends:     xorg-x11-server-Xwayland
 Recommends:     pipewire
 Recommends:     wireplumber
 Recommends:     brightnessctl

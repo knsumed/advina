@@ -21,6 +21,7 @@ mod theme;
 mod udev;
 mod wallpaper;
 mod winit;
+mod xwayland;
 
 use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 pub use state::Wm;
@@ -79,6 +80,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::env::set_var("XDG_CURRENT_DESKTOP", "advina");
     std::env::set_var("XDG_SESSION_TYPE", "wayland");
     import_environment();
+    xwayland::start(&mut data);
     startup(&data.state);
 
     event_loop.run(None, &mut data, |data| {
@@ -90,6 +92,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 data.state.arrange_screens();
             }
         }
+        data.state.sync_x11();
         udev::render_if_needed(data);
         data.state.space.refresh();
         data.state.popups.cleanup();
@@ -101,9 +104,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 /// Tell systemd and D-Bus where the screen is, so portals and apps started
 /// by them find us.
-fn import_environment() {
-    let vars = ["WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE"];
-    let _ = std::process::Command::new("systemctl").arg("--user").arg("import-environment").args(vars).status();
+pub fn import_environment() {
+    let mut vars = vec!["WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE"];
+    if std::env::var_os("DISPLAY").is_some() {
+        vars.push("DISPLAY");
+    }
+    let _ = std::process::Command::new("systemctl").arg("--user").arg("import-environment").args(&vars).status();
     let _ = std::process::Command::new("dbus-update-activation-environment").arg("--systemd").args(vars).status();
 }
 

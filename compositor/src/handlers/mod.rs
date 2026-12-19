@@ -19,7 +19,7 @@ use smithay::wayland::selection::SelectionHandler;
 use smithay::{delegate_data_device, delegate_output, delegate_seat};
 
 impl SeatHandler for Wm {
-    type KeyboardFocus = WlSurface;
+    type KeyboardFocus = crate::xwayland::KbFocus;
     type PointerFocus = WlSurface;
     type TouchFocus = WlSurface;
 
@@ -31,9 +31,9 @@ impl SeatHandler for Wm {
         self.cursor_status = image;
     }
 
-    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&crate::xwayland::KbFocus>) {
         let dh = &self.display_handle;
-        let client = focused.and_then(|s| dh.get_client(s.id()).ok());
+        let client = focused.and_then(|f| f.wl()).and_then(|s| dh.get_client(s.id()).ok());
         set_data_device_focus(dh, seat, client);
     }
 }
@@ -46,6 +46,35 @@ delegate_seat!(Wm);
 
 impl SelectionHandler for Wm {
     type SelectionUserData = ();
+
+    fn new_selection(
+        &mut self,
+        ty: smithay::wayland::selection::SelectionTarget,
+        source: Option<smithay::wayland::selection::SelectionSource>,
+        _seat: Seat<Self>,
+    ) {
+        if let Some(xwm) = self.xwm.as_mut() {
+            if let Err(e) = xwm.new_selection(ty, source.map(|s| s.mime_types())) {
+                tracing::debug!("clipboard to X11 apps: {e}");
+            }
+        }
+    }
+
+    fn send_selection(
+        &mut self,
+        ty: smithay::wayland::selection::SelectionTarget,
+        mime_type: String,
+        fd: std::os::fd::OwnedFd,
+        _seat: Seat<Self>,
+        _user_data: &(),
+    ) {
+        // A Wayland app pastes what an X11 app copied.
+        if let Some(xwm) = self.xwm.as_mut() {
+            if let Err(e) = xwm.send_selection(ty, mime_type, fd, self.loop_handle.clone()) {
+                tracing::debug!("paste from an X11 app: {e}");
+            }
+        }
+    }
 }
 
 impl DataDeviceHandler for Wm {

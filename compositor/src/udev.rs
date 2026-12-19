@@ -653,6 +653,7 @@ fn send_frames(wm: &Wm, output: &Output) {
         l.send_frame(output, time, Some(Duration::ZERO), |_, _| Some(output.clone()));
     }
     crate::lock::send_frames(wm, output);
+    wm.send_x11_frames(output, time);
     if let CursorImageStatus::Surface(s) = &wm.cursor_status {
         smithay::desktop::utils::send_frames_surface_tree(s, output, time, Some(Duration::ZERO), |_, _| Some(output.clone()));
     }

@@ -1,10 +1,11 @@
 //! Things the user can do: shortcuts, workspaces, focus, launching programs.
 
 use smithay::{
+    wayland::seat::WaylandFocus,
     desktop::Window,
     input::keyboard::{keysyms, Keysym, ModifiersState},
     reexports::wayland_protocols::xdg::shell::server::xdg_toplevel,
-    utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
+    utils::{Logical, Point, Rectangle, Size, SERIAL_COUNTER},
 };
 
 use crate::state::{Wm, WORKSPACES};
@@ -123,6 +124,8 @@ impl Wm {
                 if let Some(w) = self.focused_window() {
                     if let Some(t) = w.toplevel() {
                         t.send_close();
+                    } else if let Some(x) = w.x11_surface() {
+                        let _ = x.close();
                     }
                 }
             }
@@ -140,8 +143,10 @@ impl Wm {
 
     pub fn focused_window(&self) -> Option<Window> {
         let kb = self.seat.get_keyboard()?;
-        let focus = kb.current_focus()?;
-        self.window_for_surface(&focus)
+        match kb.current_focus()? {
+            crate::xwayland::KbFocus::X11(x) => self.window_for_x11(&x),
+            crate::xwayland::KbFocus::Wl(s) => self.window_for_surface(&s),
+        }
     }
 
     /// Raise a window and give it the keyboard.
@@ -158,8 +163,8 @@ impl Wm {
         match window {
             Some(w) => {
                 self.space.raise_element(&w, true);
-                let surface = w.toplevel().map(|t| t.wl_surface().clone());
-                kb.set_focus(self, surface, serial);
+                self.raise_x11(&w);
+                kb.set_focus(self, crate::xwayland::KbFocus::of(&w), serial);
             }
             None => {
                 self.space.elements().for_each(|w| {
@@ -242,57 +247,42 @@ impl Wm {
 
     pub fn toggle_fullscreen(&mut self) {
         let Some(w) = self.focused_window() else { return };
-        let Some(t) = w.toplevel() else { return };
+        let Some(key) = w.wl_surface().map(|s| s.into_owned()) else { return };
         let Some(output) = self.output() else { return };
         let Some(geo) = self.space.output_geometry(&output) else { return };
         if crate::render::is_fullscreen(&w) {
-            let restore = RESTORE.with(|r| r.borrow_mut().remove(&t.wl_surface().clone()));
-            t.with_pending_state(|s| {
-                s.states.unset(xdg_toplevel::State::Fullscreen);
-                s.size = restore.map(|r| r.size);
-            });
+            let restore = RESTORE.with(|r| r.borrow_mut().remove(&key));
             let loc = restore.map(|r| r.loc).unwrap_or(geo.loc + Point::<i32, Logical>::from((60, 80)));
+            set_window_state(&w, WindowState::Fullscreen, false, restore.map(|r| r.size), loc);
             self.space.map_element(w.clone(), loc, true);
         } else {
             let loc = self.space.element_location(&w).unwrap_or_default();
             RESTORE.with(|r| {
-                r.borrow_mut().entry(t.wl_surface().clone()).or_insert(Rectangle::new(loc, w.geometry().size));
+                r.borrow_mut().entry(key).or_insert(Rectangle::new(loc, w.geometry().size));
             });
-            t.with_pending_state(|s| {
-                s.states.unset(xdg_toplevel::State::Maximized);
-                s.states.set(xdg_toplevel::State::Fullscreen);
-                s.size = Some(geo.size);
-            });
+            set_window_state(&w, WindowState::Fullscreen, true, Some(geo.size), geo.loc);
             self.space.map_element(w.clone(), geo.loc, true);
         }
-        t.send_pending_configure();
     }
 
     pub fn toggle_maximize(&mut self) {
         let Some(w) = self.focused_window() else { return };
-        let Some(t) = w.toplevel() else { return };
+        let Some(key) = w.wl_surface().map(|s| s.into_owned()) else { return };
         let area = self.usable_area();
-        let maximized = t.current_state().states.contains(xdg_toplevel::State::Maximized);
-        if maximized {
-            let restore = RESTORE.with(|r| r.borrow_mut().remove(&t.wl_surface().clone()));
-            t.with_pending_state(|s| {
-                s.states.unset(xdg_toplevel::State::Maximized);
-                s.size = restore.map(|r| r.size);
-            });
+        if crate::render::is_maximized(&w) {
+            let restore = RESTORE.with(|r| r.borrow_mut().remove(&key));
             let loc = restore.map(|r| r.loc).unwrap_or(area.loc + Point::<i32, Logical>::from((40, 40)));
+            set_window_state(&w, WindowState::Maximized, false, restore.map(|r| r.size), loc);
             self.space.map_element(w.clone(), loc, true);
         } else {
             let loc = self.space.element_location(&w).unwrap_or_default();
             let rect = Rectangle::new(loc, w.geometry().size);
-            RESTORE.with(|r| r.borrow_mut().insert(t.wl_surface().clone(), rect));
+            RESTORE.with(|r| r.borrow_mut().insert(key, rect));
             let title = if crate::deco::has_titlebar(&w) { crate::deco::TITLE_H } else { 0 };
-            t.with_pending_state(|s| {
-                s.states.set(xdg_toplevel::State::Maximized);
-                s.size = Some((area.size.w, area.size.h - title).into());
-            });
-            self.space.map_element(w.clone(), area.loc + Point::<i32, Logical>::from((0, title)), true);
+            let loc = area.loc + Point::<i32, Logical>::from((0, title));
+            set_window_state(&w, WindowState::Maximized, true, Some((area.size.w, area.size.h - title).into()), loc);
+            self.space.map_element(w.clone(), loc, true);
         }
-        t.send_pending_configure();
     }
 
     /// Where a new window goes: centred in the usable area, cascading a bit.
@@ -346,5 +336,45 @@ mod tests {
     fn plain_keys_go_to_apps() {
         assert_eq!(shortcut(&mods(false, false), Keysym::from(keysyms::KEY_q)), None);
         assert_eq!(shortcut(&mods(true, false), Keysym::from(keysyms::KEY_q)), Some(Action::Close));
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum WindowState {
+    Maximized,
+    Fullscreen,
+}
+
+/// Turn maximized or fullscreen on or off, for Wayland and X11 apps alike.
+fn set_window_state(w: &Window, which: WindowState, on: bool, size: Option<Size<i32, Logical>>, loc: Point<i32, Logical>) {
+    if let Some(t) = w.toplevel() {
+        let flag = match which {
+            WindowState::Maximized => xdg_toplevel::State::Maximized,
+            WindowState::Fullscreen => xdg_toplevel::State::Fullscreen,
+        };
+        t.with_pending_state(|s| {
+            if on {
+                if which == WindowState::Fullscreen {
+                    s.states.unset(xdg_toplevel::State::Maximized);
+                }
+                s.states.set(flag);
+            } else {
+                s.states.unset(flag);
+            }
+            s.size = size;
+        });
+        t.send_pending_configure();
+    } else if let Some(x) = w.x11_surface() {
+        let _ = match which {
+            WindowState::Maximized => x.set_maximized(on),
+            WindowState::Fullscreen => {
+                if on {
+                    let _ = x.set_maximized(false);
+                }
+                x.set_fullscreen(on)
+            }
+        };
+        let size = size.unwrap_or_else(|| x.geometry().size);
+        let _ = x.configure(Rectangle::new(loc, size));
     }
 }

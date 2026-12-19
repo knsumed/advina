@@ -4,6 +4,7 @@
 use std::{ffi::OsString, sync::Arc, time::Instant};
 
 use smithay::{
+    wayland::seat::WaylandFocus,
     desktop::{layer_map_for_output, PopupManager, Space, Window, WindowSurfaceType},
     input::{keyboard::XkbConfig, Seat, SeatState},
     output::Output,
@@ -102,11 +103,21 @@ pub struct Wm {
     pub cursor_status: smithay::input::pointer::CursorImageStatus,
     /// GPU buffer sharing (hardware mode only).
     pub dmabuf: Option<(smithay::wayland::dmabuf::DmabufState, smithay::wayland::dmabuf::DmabufGlobal)>,
+
+    /// X11 apps: the window manager side of Xwayland, once it is ready.
+    pub xwm: Option<smithay::xwayland::X11Wm>,
+    pub xdisplay: Option<u32>,
+    pub xwayland_shell_state: smithay::wayland::xwayland_shell::XWaylandShellState,
+    /// X11 menus and tooltips (placed by the app itself), front last.
+    pub x11_overlays: Vec<smithay::xwayland::X11Surface>,
+    /// The mouse button held right now, if any (X11 apps ask to move while it is).
+    pub button_down: Option<u32>,
 }
 
 impl Wm {
     pub fn new(event_loop: &mut EventLoop<'static, CalloopData>, display: Display<Self>, seat_name: &str) -> Self {
         let dh = display.handle();
+        let xwayland_shell_state = smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(&dh);
 
         let compositor_state = CompositorState::new::<Self>(&dh);
         let xdg_shell_state = XdgShellState::new::<Self>(&dh);
@@ -174,6 +185,11 @@ impl Wm {
             seat,
             cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
             dmabuf: None,
+            xwm: None,
+            xdisplay: None,
+            xwayland_shell_state,
+            x11_overlays: Vec::new(),
+            button_down: None,
         }
     }
 
@@ -230,6 +246,7 @@ impl Wm {
             })
         };
         in_layer(Layer::Overlay)
+            .or_else(|| self.x11_overlay_under(pos))
             .or_else(|| in_layer(Layer::Top))
             .or_else(|| {
                 // Windows from the top: a title bar or resize edge hides what is below.
@@ -250,7 +267,7 @@ impl Wm {
     }
 
     pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
-        self.space.elements().find(|w| w.toplevel().map(|t| t.wl_surface() == surface).unwrap_or(false)).cloned()
+        self.space.elements().find(|w| w.wl_surface().as_deref() == Some(surface)).cloned()
     }
 
     pub fn redraw(&mut self) {

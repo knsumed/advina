@@ -26,7 +26,7 @@ Section: x11
 Priority: optional
 Installed-Size: $(du -sk "$ROOT/usr" | cut -f1)
 Depends: libc6 (>= 2.36), libgcc-s1, libwayland-client0, libwayland-egl1, libxkbcommon0, libegl1, libgles2, libgbm1, libdrm2, libinput10, libseat1, libudev1, libpam0g
-Recommends: pipewire, wireplumber, brightnessctl, network-manager, bluez, playerctl, power-profiles-daemon, wlsunset, cliphist, wl-clipboard, foot, xdg-utils, adwaita-icon-theme, dbus-user-session, xdg-desktop-portal-gtk
+Recommends: xwayland, pipewire, wireplumber, brightnessctl, network-manager, bluez, playerctl, power-profiles-daemon, wlsunset, cliphist, wl-clipboard, foot, xdg-utils, adwaita-icon-theme, dbus-user-session, xdg-desktop-portal-gtk
 Description: minimalist rounded desktop environment
  advina is a Wayland desktop environment written in Rust: its own window
  manager (advina-compositor) with floating windows and workspaces, a top bar, quick

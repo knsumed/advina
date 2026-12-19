@@ -153,6 +153,19 @@ ext-session-lock : si l'écran de verrouillage plante, advina-compositor garde l
 session verrouillée (écran vide) ; depuis une console (Ctrl+Alt+F2),
 `WAYLAND_DISPLAY=wayland-1 advina lock` le fait revenir.
 
+## Apps X11 (XWayland)
+
+advina est un bureau Wayland. Les vieilles applications et les jeux qui ne
+parlent que X11 marchent quand même : le compositeur lance `Xwayland` au
+démarrage de la session et règle `DISPLAY` pour tout ce qui est lancé ensuite.
+Ces fenêtres ont la même barre de titre, les mêmes ombres et les mêmes
+raccourcis que les autres ; leurs menus s'ouvrent au bon endroit, et le
+copier-coller passe entre apps X11 et Wayland.
+
+Il faut le paquet `xwayland` (Debian/Ubuntu), `xorg-x11-server-Xwayland`
+(Fedora) ou `xorg-xwayland` (Arch) ; il est recommandé par le paquet advina.
+Pour s'en passer : `ADVINA_NO_XWAYLAND=1` dans `~/.config/advina/environment`.
+
 ## Fond d'écran
 
 Clic droit sur le bureau → **Wallpaper** : un carrousel avec l'image
@@ -177,12 +190,13 @@ wallpaper = "advina"  # ou haze, ember…, ou le chemin d'une image
 Fait : le compositeur (fenêtres, décorations, bureaux, layer-shell pour la
 barre, presse-papiers, verrouillage), la barre, le panneau rapide, la
 recherche floue, le popup musique, le menu d'alimentation, l'écran de
-verrouillage, les Réglages et l'assistant de bienvenue. Testé en mode imbriqué
+verrouillage, les Réglages, l'assistant de bienvenue et les apps X11
+(XWayland). Testé en mode imbriqué
 (`advina-compositor --nested`).
 
 Pas encore : le mode matériel (`--tty`) est écrit mais **pas encore testé sur
 une vraie machine** ; l'aperçu Super+A, la capture d'écran,
-XWayland, Fichiers, la Boutique, l'écran de connexion, les widgets. Merci
+Fichiers, la Boutique, l'écran de connexion, les widgets. Merci
 d'ouvrir une issue si quelque chose casse.
 
 ## Développement

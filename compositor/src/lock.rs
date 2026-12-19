@@ -56,7 +56,7 @@ impl SessionLockHandler for Wm {
         self.lock_surfaces.push((output, surface.clone()));
         // The keyboard goes to the lock screen right away.
         if let Some(kb) = self.seat.get_keyboard() {
-            kb.set_focus(self, Some(surface.wl_surface().clone()), SERIAL_COUNTER.next_serial());
+            kb.set_focus(self, Some(surface.wl_surface().clone().into()), SERIAL_COUNTER.next_serial());
         }
         self.needs_redraw = true;
     }
@@ -99,6 +99,7 @@ impl Wm {
         let surface = output.as_ref().and_then(|o| self.lock_surface_for(o)).or_else(|| self.lock_surfaces.first().map(|(_, s)| s));
         let Some(surface) = surface.map(|s| s.wl_surface().clone()) else { return };
         if let Some(kb) = self.seat.get_keyboard() {
+            let surface = crate::xwayland::KbFocus::from(surface);
             if kb.current_focus().as_ref() != Some(&surface) {
                 kb.set_focus(self, Some(surface), SERIAL_COUNTER.next_serial());
             }

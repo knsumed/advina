@@ -47,12 +47,19 @@ pub enum Hit {
 
 /// Does this window use our title bar?
 pub fn has_titlebar(window: &Window) -> bool {
+    if let Some(x) = window.x11_surface() {
+        // X11 apps that draw their own header say so; the rest get ours.
+        return !x.is_decorated() && !x.is_fullscreen();
+    }
     let Some(t) = window.toplevel() else { return false };
     let state = t.current_state();
     state.decoration_mode == Some(DecorationMode::ServerSide) && !state.states.contains(xdg_toplevel::State::Fullscreen)
 }
 
 pub fn title_of(window: &Window) -> String {
+    if let Some(x) = window.x11_surface() {
+        return x.title();
+    }
     let Some(t) = window.toplevel() else { return String::new() };
     with_states(t.wl_surface(), |states| {
         states
@@ -74,7 +81,7 @@ pub fn decorated_hit(window: &Window, pos: Point<f64, Logical>) -> Option<Hit> {
         return None;
     }
     let size = window.geometry().size;
-    let maximized = window.toplevel().map(|t| t.current_state().states.contains(xdg_toplevel::State::Maximized)).unwrap_or(false);
+    let maximized = crate::render::is_maximized(window);
     match hit(pos, size.w, size.h, true) {
         Some(Hit::Edge(_)) if maximized => None,
         other => other,

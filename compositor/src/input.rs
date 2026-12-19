@@ -145,6 +145,7 @@ impl Wm {
         let serial = SERIAL_COUNTER.next_serial();
         self.super_alone = false;
         let pos = pointer.current_location();
+        self.button_down = (state == ButtonState::Pressed).then_some(button);
 
         if self.locked {
             self.focus_lock_surface();
@@ -164,7 +165,7 @@ impl Wm {
         if state == ButtonState::Pressed && !pointer.is_grabbed() {
             // A click on a layer that wants the keyboard (search, panel) focuses it.
             if let Some(surface) = self.layer_wanting_focus_at(pos) {
-                keyboard.set_focus(self, Some(surface), serial);
+                keyboard.set_focus(self, Some(surface.into()), serial);
             } else if let Some((window, loc)) = self.space.element_under(pos).map(|(w, l)| (w.clone(), l)) {
                 self.focus_window(Some(window.clone()));
                 // Super + drag moves, Super + right drag resizes.
@@ -234,14 +235,17 @@ impl Wm {
         let keyboard = self.seat.get_keyboard().unwrap();
         let current = keyboard.current_focus();
         match exclusive {
-            Some(s) if current.as_ref() != Some(&s) => {
-                keyboard.set_focus(self, Some(s), SERIAL_COUNTER.next_serial());
+            Some(s) if current.as_ref().and_then(|f| f.wl()).as_ref() != Some(&s) => {
+                keyboard.set_focus(self, Some(s.into()), SERIAL_COUNTER.next_serial());
             }
             Some(_) => {}
             None => {
                 // Focus on a surface that no longer exists, or on nothing: back to the top window.
-                let alive = current.as_ref().map(|s| {
-                    self.window_for_surface(s).is_some() || layer_map_for_output(&output).layer_for_surface(s, WindowSurfaceType::TOPLEVEL).is_some()
+                let alive = current.as_ref().map(|f| match f {
+                    crate::xwayland::KbFocus::X11(x) => self.window_for_x11(x).is_some(),
+                    crate::xwayland::KbFocus::Wl(s) => {
+                        self.window_for_surface(s).is_some() || layer_map_for_output(&output).layer_for_surface(s, WindowSurfaceType::TOPLEVEL).is_some()
+                    }
                 });
                 if alive != Some(true) {
                     let top = self.top_window();

@@ -1,5 +1,6 @@
 use crate::{grabs::resize_grab, state::ClientState, Wm};
 use smithay::{
+    wayland::seat::WaylandFocus,
     backend::renderer::utils::on_commit_buffer_handler,
     delegate_compositor, delegate_shm,
     reexports::wayland_server::{
@@ -23,6 +24,9 @@ impl CompositorHandler for Wm {
     }
 
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
+        if let Some(x) = client.get_data::<smithay::xwayland::XWaylandClientData>() {
+            return &x.compositor_state;
+        }
         &client.get_data::<ClientState>().unwrap().compositor_state
     }
 
@@ -36,7 +40,7 @@ impl CompositorHandler for Wm {
             if let Some(window) = self
                 .space
                 .elements()
-                .find(|w| w.toplevel().unwrap().wl_surface() == &root)
+                .find(|w| w.wl_surface().as_deref() == Some(&root))
             {
                 window.on_commit();
             }
@@ -46,7 +50,7 @@ impl CompositorHandler for Wm {
         resize_grab::handle_commit(&mut self.space, surface);
         self.layer_commit(surface);
         if let Some(i) = self.pending_focus.iter().position(|w| {
-            w.toplevel().map(|t| t.wl_surface() == surface).unwrap_or(false)
+            w.wl_surface().as_deref() == Some(surface)
                 && smithay::backend::renderer::utils::with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false)
         }) {
             let w = self.pending_focus.remove(i);

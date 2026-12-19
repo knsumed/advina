@@ -107,6 +107,7 @@ pub fn init_winit(
                 }
                 drop(map);
                 crate::lock::send_frames(state, &output);
+                state.send_x11_frames(&output, state.start_time.elapsed());
                 state.space.refresh();
                 state.popups.cleanup();
                 let _ = state.display_handle.flush_clients();

@@ -30,4 +30,5 @@ features = [
     "renderer_multi",
     "desktop",
     "wayland_frontend",
+    "xwayland",
 ]
