@@ -12,7 +12,10 @@ use smithay::{
     },
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, SERIAL_COUNTER},
-    wayland::shell::wlr_layer::{KeyboardInteractivity, Layer},
+    wayland::{
+        pointer_constraints::{with_pointer_constraint, PointerConstraint},
+        shell::wlr_layer::{KeyboardInteractivity, Layer},
+    },
 };
 
 use crate::{
@@ -37,15 +40,45 @@ impl Wm {
             InputEvent::Keyboard { event, .. } => return self.on_key(event.key_code(), event.state(), event.time_msec()),
             InputEvent::PointerMotion { event, .. } => {
                 let pointer = self.seat.get_pointer().unwrap();
-                let mut pos = pointer.current_location() + event.delta();
-                pos = self.clamp_to_outputs(pos);
-                self.pointer_to(pos, event.time_msec());
-                let under = self.surface_under(pos);
+                let now = pointer.current_location();
+                // An app holding the pointer (a game's camera, a grab): locked
+                // means it does not move, confined means it stays inside.
+                let mut locked = false;
+                let mut confined: Option<(WlSurface, Point<f64, Logical>, Option<smithay::wayland::compositor::RegionAttributes>)> = None;
+                let under_now = self.surface_under(now);
+                if let Some((surface, origin)) = &under_now {
+                    with_pointer_constraint(surface, &pointer, |c| match c {
+                        Some(c) if c.is_active() => {
+                            let inside = c.region().is_none_or(|r| r.contains((now - *origin).to_i32_round()));
+                            if inside {
+                                match &*c {
+                                    PointerConstraint::Locked(_) => locked = true,
+                                    PointerConstraint::Confined(cf) => confined = Some((surface.clone(), *origin, cf.region().cloned())),
+                                }
+                            }
+                        }
+                        _ => {}
+                    });
+                }
                 pointer.relative_motion(
                     self,
-                    under,
+                    under_now.clone(),
                     &RelativeMotionEvent { delta: event.delta(), delta_unaccel: event.delta_unaccel(), utime: event.time() },
                 );
+                if locked {
+                    pointer.frame(self);
+                    return None;
+                }
+                let mut pos = self.clamp_to_outputs(now + event.delta());
+                if let Some((surface, origin, region)) = confined {
+                    let stays = self.surface_under(pos).is_some_and(|(s, _)| s == surface)
+                        && region.is_none_or(|r| r.contains((pos - origin).to_i32_round()));
+                    if !stays {
+                        pos = now;
+                    }
+                }
+                self.pointer_to(pos, event.time_msec());
+                self.activate_constraint(pos);
                 pointer.frame(self);
             }
             InputEvent::PointerMotionAbsolute { event, .. } => {
@@ -346,6 +379,22 @@ impl Wm {
         let under = self.surface_under(pos);
         pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
         self.redraw();
+    }
+
+    /// The pointer came onto an app that asked to lock or confine it.
+    fn activate_constraint(&mut self, pos: Point<f64, Logical>) {
+        let pointer = self.seat.get_pointer().unwrap();
+        let Some((surface, origin)) = self.surface_under(pos) else { return };
+        if pointer.current_focus().as_ref() != Some(&surface) {
+            return;
+        }
+        with_pointer_constraint(&surface, &pointer, |c| {
+            if let Some(c) = c {
+                if !c.is_active() && c.region().is_none_or(|r| r.contains((pos - origin).to_i32_round())) {
+                    c.activate();
+                }
+            }
+        });
     }
 
     fn clamp_to_outputs(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {

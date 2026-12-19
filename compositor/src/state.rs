@@ -149,6 +149,9 @@ impl Wm {
         let data_control_state =
             DataControlState::new::<Self, _>(&dh, Some(&primary_selection_state), |_| true);
         let viewporter_state = ViewporterState::new::<Self>(&dh);
+        // Games: mouse lock and raw mouse movement.
+        smithay::wayland::pointer_constraints::PointerConstraintsState::new::<Self>(&dh);
+        smithay::wayland::relative_pointer::RelativePointerManagerState::new::<Self>(&dh);
         let session_lock_state = smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, |_| true);
 
         let theme = crate::theme::Theme::load();

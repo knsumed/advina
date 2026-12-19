@@ -1,5 +1,6 @@
 mod compositor;
 mod layers;
+mod pointer;
 mod xdg_shell;
 
 use crate::Wm;
