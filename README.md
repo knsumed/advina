@@ -100,6 +100,7 @@ Dans la session, `Super+Shift+E` quitte advina.
 | Super+↑ / Super+↓ | Agrandir / restaurer ou réduire |
 | Super+D | Afficher le bureau (encore une fois pour revenir) |
 | Super+C | Centrer la fenêtre |
+| Alt+Super+C | Enregistrer l’écran (encore une fois pour arrêter) |
 | Super+Ctrl+← / → , Super+Page préc./suiv. | Bureau précédent / suivant |
 | Super+E | Fichiers |
 | Ctrl+Alt+T | Terminal |

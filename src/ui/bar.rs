@@ -17,6 +17,8 @@ struct Bar {
     battery: Option<u8>,
     workspaces: Vec<(u8, bool)>,
     modified: Option<std::time::SystemTime>,
+    /// "1:05" while the screen is being recorded.
+    rec: Option<String>,
 }
 
 #[to_layer_message]
@@ -30,12 +32,13 @@ enum Msg {
     Check,
     Open(&'static str),
     Workspace(u8),
+    StopRecording,
 }
 
 impl Bar {
     fn new() -> Self {
         let cfg = Config::load();
-        let mut b = Bar { p: Palette::from_config(&cfg), cfg, time: String::new(), battery: None, workspaces: vec![], modified: Config::modified() };
+        let mut b = Bar { p: Palette::from_config(&cfg), cfg, time: String::new(), battery: None, workspaces: vec![], modified: Config::modified(), rec: None };
         b.refresh();
         b
     }
@@ -58,6 +61,7 @@ fn update(b: &mut Bar, m: Msg) -> Task<Msg> {
             }
         }
         Msg::Check => {
+            b.rec = crate::record::recording_since().map(|t| crate::record::elapsed_label(t.elapsed().map(|d| d.as_secs()).unwrap_or(0)));
             let modified = Config::modified();
             if modified != b.modified {
                 b.modified = modified;
@@ -74,6 +78,10 @@ fn update(b: &mut Bar, m: Msg) -> Task<Msg> {
             }
         }
         Msg::Open(name) => sys::open_popup(name),
+        Msg::StopRecording => {
+            b.rec = None;
+            sys::spawn(&sys::self_exe(), &["record"]);
+        }
         Msg::Workspace(i) => {
             sys::focus_workspace(i);
             b.workspaces.iter_mut().for_each(|w| w.1 = w.0 == i);
@@ -143,9 +151,17 @@ fn view(b: &Bar) -> Element<'_, Msg> {
     };
 
     let (start, end) = b.cfg.bar_layout();
+    // A red dot and the time while recording the screen; a click stops it.
+    let red = iced::Color::from_rgb8(0xe0, 0x5a, 0x5a);
+    let rec: Option<Element<Msg>> = b.rec.as_ref().map(|t| {
+        let dot = container(Space::new().width(10).height(10)).style(super::card(red, 5.0));
+        let content: Element<Msg> = if vertical { dot.into() } else { row![dot, text(t.clone()).size(13)].spacing(7).align_y(Alignment::Center).into() };
+        button(content).padding(if vertical { [10, 10] } else { [6, 12] }).style(pill(p, false, p.s1, 15.0)).on_press(Msg::StopRecording).into()
+    });
     let content: Element<Msg> = if vertical {
         column(start.iter().map(|id| item(id)))
             .push(Space::new().height(Length::Fill))
+            .push(rec)
             .extend(end.iter().map(|id| item(id)))
             .spacing(8)
             .padding([12, 5])
@@ -155,6 +171,7 @@ fn view(b: &Bar) -> Element<'_, Msg> {
     } else {
         row(start.iter().map(|id| item(id)))
             .push(Space::new().width(Length::Fill))
+            .push(rec)
             .extend(end.iter().map(|id| item(id)))
             .spacing(8)
             .padding([5, 12])

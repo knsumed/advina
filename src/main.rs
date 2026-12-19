@@ -27,6 +27,7 @@ mod misc;
 mod net;
 mod notify;
 mod pam;
+mod record;
 mod sys;
 mod sysmon;
 mod sysadmin;
@@ -64,6 +65,10 @@ fn main() {
     }
     let result = match cmd.as_str() {
         "bar" => ui::bar::run(),
+        "record" => {
+            record::toggle();
+            return;
+        }
         "autostart" => {
             misc::run_startup_apps();
             net::restore();
