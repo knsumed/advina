@@ -163,6 +163,7 @@ fn start_greeter(wm: &Wm) -> Result<(), Box<dyn std::error::Error>> {
 fn startup(wm: &Wm) {
     let run = |cmd: &str| actions::spawn(&["sh".into(), "-c".into(), cmd.into()], &wm.socket_name);
     run("advina bar");
+    run("advina notifications");
     // The welcome shows only until it has been finished once.
     run("advina welcome --first-run");
     run("command -v cliphist >/dev/null && wl-paste --watch cliphist store");

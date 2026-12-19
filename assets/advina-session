@@ -18,4 +18,9 @@ if [ -r "$ENV_FILE" ]; then
     . "$ENV_FILE"
     set +a
 fi
+# Apps and the notification service talk over the session bus: start one if
+# the login did not.
+if [ -z "$DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-run-session >/dev/null 2>&1; then
+    exec dbus-run-session advina-compositor
+fi
 exec advina-compositor

@@ -6,6 +6,7 @@ pub mod greeter;
 pub mod lock;
 pub mod menu;
 pub mod music;
+pub mod notifications;
 pub mod panel;
 pub mod power;
 pub mod screens;
@@ -96,6 +97,9 @@ pub mod icon {
     pub const PREV: &str = "M6 5v14M19 5v14L8 12z";
     pub const NEXT: &str = "M18 5v14M5 5v14l11-7z";
     pub const BATTERY: &str = "M3 7h15a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H3zM22 10v4M6 10h8v4H6z";
+    pub const BELL: &str = "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20.5a2 2 0 0 0 4 0";
+    pub const BELL_OFF: &str = "M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l2 2H4M10 20.5a2 2 0 0 0 4 0M3 3l18 18";
+    pub const CLOSE: &str = "M6 6l12 12M18 6L6 18";
     pub const CLIP: &str = "M9 4h6v3H9zM7 5.5H5v15h14v-15h-2";
 }
 

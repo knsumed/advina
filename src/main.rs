@@ -18,6 +18,7 @@ mod apps;
 mod displays;
 mod flatpak;
 mod greetd;
+mod notify;
 mod pam;
 mod sys;
 mod theme;
@@ -39,6 +40,13 @@ fn main() {
     }
     let result = match cmd.as_str() {
         "bar" => ui::bar::run(),
+        "notifications" => {
+            // One notification service per session.
+            if sys::already_running("notifications") {
+                return;
+            }
+            ui::notifications::run()
+        }
         "panel" => ui::panel::run(),
         "search" => ui::search::run(),
         "music" => ui::music::run(),

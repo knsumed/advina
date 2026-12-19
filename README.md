@@ -189,6 +189,18 @@ ext-session-lock : si l'écran de verrouillage plante, advina-compositor garde l
 session verrouillée (écran vide) ; depuis une console (Ctrl+Alt+F2),
 `WAYLAND_DISPLAY=wayland-1 advina lock` le fait revenir.
 
+## Notifications
+
+`advina notifications` (lancé avec la session) est le service de
+notifications du bureau (`org.freedesktop.Notifications` sur D-Bus) : ce que
+`notify-send`, le navigateur ou les messageries envoient s'affiche en bulle
+sous la barre, avec l'icône de l'appli, une croix et les boutons de l'appli
+(Répondre…). Un clic sur la bulle ouvre l'appli ; la bulle part toute seule
+après quelques secondes (pas tant que la souris est dessus), sauf les
+alertes critiques, entourées de la couleur d'accent. Les 50 dernières sont
+gardées dans le panneau rapide (section « Notifications », avec « Clear » et
+« Do not disturb » qui cache les bulles sans rien perdre).
+
 ## Boutique (Flatpak)
 
 `advina store` (ou « Store » dans la recherche) : chercher, installer, mettre
@@ -239,7 +251,7 @@ verrouillage, les Réglages, l'assistant de bienvenue et les apps X11
 (`advina-compositor --nested`).
 
 Pas encore : le mode matériel (`--tty`) est écrit mais **pas encore testé sur
-une vraie machine** ; Fichiers, les widgets, les notifications. Merci
+une vraie machine** ; Fichiers, les widgets. Merci
 d'ouvrir une issue si quelque chose casse.
 
 ## Développement

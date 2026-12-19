@@ -46,6 +46,8 @@ pub struct Config {
     pub super_action: String,
     /// Minutes without input before the computer sleeps (0: never).
     pub sleep_after: u32,
+    /// Notifications are kept in the list but not shown as popups.
+    pub do_not_disturb: bool,
 }
 
 impl Default for Config {
@@ -71,6 +73,7 @@ impl Default for Config {
             scale: 0.0,
             super_action: "search".into(),
             sleep_after: 0,
+            do_not_disturb: false,
         }
     }
 }

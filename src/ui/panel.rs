@@ -22,6 +22,7 @@ struct Panel {
     profile: Option<String>,
     clips: Vec<(String, String)>,
     confirm_lock: bool,
+    notes: Vec<crate::notify::Note>,
 }
 
 #[to_layer_message]
@@ -36,6 +37,9 @@ enum Msg {
     Brightness(u8),
     Profile(&'static str),
     Clip(usize),
+    Dnd,
+    ClearNotes,
+    ForgetNote(u32),
     Settings,
     Lock,
     Key(iced::keyboard::Event),
@@ -56,6 +60,7 @@ impl Panel {
             profile: None,
             clips: vec![],
             confirm_lock: false,
+            notes: vec![],
         };
         s.refresh();
         s
@@ -70,6 +75,7 @@ impl Panel {
         self.brightness = sys::brightness();
         self.profile = sys::power_profile();
         self.clips = sys::clipboard(4);
+        self.notes = crate::notify::history();
     }
 }
 
@@ -113,6 +119,18 @@ fn update(s: &mut Panel, m: Msg) -> Task<Msg> {
                 sys::clipboard_copy(line);
             }
             sys::quit("panel")
+        }
+        Msg::Dnd => {
+            s.cfg.do_not_disturb = !s.cfg.do_not_disturb;
+            Config::set("do_not_disturb", s.cfg.do_not_disturb);
+        }
+        Msg::ClearNotes => {
+            crate::notify::clear_history();
+            s.notes.clear();
+        }
+        Msg::ForgetNote(id) => {
+            crate::notify::forget(id);
+            s.notes.retain(|n| n.id != id);
         }
         Msg::Settings => {
             // No Settings app yet: open the config file in the user's editor.
@@ -229,6 +247,54 @@ fn view(s: &Panel) -> Element<'_, Msg> {
     };
     let clipboard = column![row![icon(super::icon::CLIP, p.muted, 14.0), text("Clipboard").size(13).color(p.muted)].spacing(6), clips].spacing(6);
 
+    // Notifications: do not disturb, the latest ones, clear.
+    let dnd = s.cfg.do_not_disturb;
+    let dnd_button = button(
+        row![icon(if dnd { super::icon::BELL_OFF } else { super::icon::BELL }, if dnd { p.s1 } else { p.text }, 13.0), text("Do not disturb").size(11)]
+            .spacing(6)
+            .align_y(Alignment::Center),
+    )
+    .padding([5, 8])
+    .style(pill(p, dnd, p.s1, 14.0))
+    .on_press(Msg::Dnd);
+    let mut notes_head = row![icon(super::icon::BELL, p.muted, 14.0), text("Notifications").size(13).color(p.muted), Space::new().width(Length::Fill)]
+        .spacing(6)
+        .align_y(Alignment::Center);
+    if !s.notes.is_empty() {
+        notes_head = notes_head.push(
+            button(text("Clear").size(12)).padding([5, 10]).style(pill(p, false, p.s1, 14.0)).on_press(Msg::ClearNotes),
+        );
+    }
+    notes_head = notes_head.push(dnd_button);
+    let now_ts = now.timestamp();
+    let notes: Element<'_, Msg> = if s.notes.is_empty() {
+        text("No notifications").size(13).color(p.muted).into()
+    } else {
+        column(s.notes.iter().take(5).map(|n| {
+            let icon_path = crate::notify::note_icon(n);
+            let mut words = column![row![
+                text(n.summary.clone()).size(13),
+                Space::new().width(Length::Fill),
+                text(crate::notify::when(n.time, now_ts, s.cfg.clock_24h)).size(11).color(p.muted),
+            ]
+            .spacing(6)]
+            .spacing(1)
+            .width(Length::Fill);
+            if !n.body.is_empty() {
+                let body: String = n.body.lines().next().unwrap_or("").chars().take(60).collect();
+                words = words.push(text(body).size(12).color(p.muted));
+            }
+            let x = button(container(icon(super::icon::CLOSE, p.muted, 10.0)).center(18.0)).padding(0).style(pill(p, false, p.s1, 9.0)).on_press(Msg::ForgetNote(n.id));
+            container(row![super::notifications::note_badge(p, icon_path.as_ref(), 28.0), words, x].spacing(10).align_y(Alignment::Center))
+                .padding([7, 10])
+                .style(super::card(p.s1, 14.0))
+                .into()
+        }))
+        .spacing(4)
+        .into()
+    };
+    let notifications = column![notes_head, notes].spacing(6);
+
     let lock_label = if s.confirm_lock { "Lock now?" } else { "Lock" };
     let footer = row![
         button(row![icon(super::icon::SETTINGS, p.text, 16.0), text("Settings").size(14)].spacing(8).align_y(Alignment::Center))
@@ -242,7 +308,7 @@ fn view(s: &Panel) -> Element<'_, Msg> {
             .on_press(Msg::Lock),
     ];
 
-    container(scrollable(column![header, tiles, sliders, profiles, clipboard, footer].spacing(16)))
+    container(scrollable(column![header, tiles, sliders, profiles, notifications, clipboard, footer].spacing(16).padding(iced::Padding { right: 12.0, ..Default::default() })))
         .padding(18)
         .width(Length::Fill)
         .height(Length::Fill)

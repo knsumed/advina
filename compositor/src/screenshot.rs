@@ -336,17 +336,25 @@ impl Wm {
                 crate::screenshot::set_clipboard(self, png);
                 let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 tracing::info!("screenshot saved to {}", path.display());
-                self.shot.toast = Some(("Screenshot copied and saved to Pictures/Screenshots".into(), Instant::now()));
-                // A desktop notification too, if a notification service runs.
-                let argv: Vec<String> = vec![
-                    "sh".into(),
-                    "-c".into(),
-                    "command -v notify-send >/dev/null && notify-send -a advina -i \"$1\" 'Screenshot saved' \"$2\"".into(),
-                    "sh".into(),
-                    path.display().to_string(),
-                    name,
-                ];
-                crate::actions::spawn(&argv, &self.socket_name);
+                // A notification (kept in the list) says where it went; without
+                // notify-send the compositor shows a toast itself.
+                let has_notify = std::env::var_os("PATH")
+                    .map(|p| std::env::split_paths(&p).any(|d| d.join("notify-send").is_file()))
+                    .unwrap_or(false);
+                if has_notify {
+                    let argv: Vec<String> = vec![
+                        "notify-send".into(),
+                        "-a".into(),
+                        "Screenshot".into(),
+                        "-i".into(),
+                        path.display().to_string(),
+                        "Screenshot saved".into(),
+                        format!("Copied to the clipboard · {name}"),
+                    ];
+                    crate::actions::spawn(&argv, &self.socket_name);
+                } else {
+                    self.shot.toast = Some(("Screenshot copied and saved to Pictures/Screenshots".into(), Instant::now()));
+                }
             }
             Done::Failed(e) => {
                 tracing::warn!("screenshot not saved: {e}");

@@ -33,6 +33,7 @@ Requires:       libdrm
 Requires:       pam
 Recommends:     xorg-x11-server-Xwayland
 Recommends:     flatpak
+Recommends:     libnotify
 Recommends:     greetd
 Recommends:     pipewire
 Recommends:     wireplumber
