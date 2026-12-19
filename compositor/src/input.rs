@@ -314,7 +314,15 @@ impl Wm {
     }
 
     fn update_hover(&mut self, pos: Point<f64, Logical>) {
-        let new = match self.decoration_at(pos) {
+        let hit = self.decoration_at(pos);
+        // Keep the arrow while a resize is under way, even if the pointer runs ahead.
+        if !self.seat.get_pointer().map(|p| p.is_grabbed()).unwrap_or(false) {
+            self.edge_cursor = match &hit {
+                Some((_, _, Hit::Edge(e))) => Some(crate::deco::edge_cursor(*e)),
+                _ => None,
+            };
+        }
+        let new = match hit {
             Some((w, _, Hit::Button(b))) => Some((w, b)),
             _ => None,
         };

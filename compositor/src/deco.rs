@@ -25,7 +25,9 @@ use crate::{grabs::resize_grab::ResizeEdge, theme::Theme};
 /// Height of the title bar.
 pub const TITLE_H: i32 = 38;
 /// Invisible margin around a window that resizes it.
-pub const EDGE: i32 = 10;
+pub const EDGE: i32 = 14;
+/// Near a corner, a side edge counts as the corner, so corners are easy to catch.
+const CORNER: f64 = 24.0;
 const RADIUS: f32 = WINDOW_RADIUS;
 const BUTTON_R: f32 = 8.0;
 const BUTTON_GAP: f32 = 24.0;
@@ -55,6 +57,16 @@ pub fn has_titlebar(window: &Window) -> bool {
     let state = t.current_state();
     state.decoration_mode == Some(DecorationMode::ServerSide) && !state.states.contains(xdg_toplevel::State::Fullscreen)
 }
+
+/// Windows made of frosted glass: the wallpaper shows through them, blurred.
+pub fn is_glass(window: &Window) -> bool {
+    window.toplevel().is_some() && GLASS_APPS.contains(&crate::appicon::app_id(window).as_str())
+}
+
+const GLASS_APPS: [&str; 1] = ["advina-terminal"];
+
+/// How much a glass window's title bar lets through (0-255).
+const GLASS_ALPHA: u8 = 150;
 
 pub fn title_of(window: &Window) -> String {
     if let Some(x) = window.x11_surface() {
@@ -88,6 +100,20 @@ pub fn decorated_hit(window: &Window, pos: Point<f64, Logical>) -> Option<Hit> {
     }
 }
 
+/// The cursor-theme name of the arrow for resizing from `edge`.
+pub fn edge_cursor(edge: ResizeEdge) -> &'static str {
+    match edge {
+        e if e == ResizeEdge::TOP_LEFT => "nw-resize",
+        e if e == ResizeEdge::TOP_RIGHT => "ne-resize",
+        e if e == ResizeEdge::BOTTOM_LEFT => "sw-resize",
+        e if e == ResizeEdge::BOTTOM_RIGHT => "se-resize",
+        e if e == ResizeEdge::TOP => "n-resize",
+        e if e == ResizeEdge::BOTTOM => "s-resize",
+        e if e == ResizeEdge::LEFT => "w-resize",
+        _ => "e-resize",
+    }
+}
+
 /// What a point hits on a decorated window (`pos` relative to the window's content).
 pub fn hit(pos: Point<f64, Logical>, width: i32, height: i32, titlebar: bool) -> Option<Hit> {
     let (x, y) = (pos.x, pos.y);
@@ -109,6 +135,21 @@ pub fn hit(pos: Point<f64, Logical>, width: i32, height: i32, titlebar: bool) ->
     if y > h {
         edge |= ResizeEdge::BOTTOM;
     }
+    let side = edge.intersects(ResizeEdge::LEFT | ResizeEdge::RIGHT);
+    let flat = edge.intersects(ResizeEdge::TOP | ResizeEdge::BOTTOM);
+    if side && !flat {
+        if y < top + CORNER {
+            edge |= ResizeEdge::TOP;
+        } else if y > h - CORNER {
+            edge |= ResizeEdge::BOTTOM;
+        }
+    } else if flat && !side {
+        if x < CORNER {
+            edge |= ResizeEdge::LEFT;
+        } else if x > w - CORNER {
+            edge |= ResizeEdge::RIGHT;
+        }
+    }
     if !edge.is_empty() {
         return Some(Hit::Edge(edge));
     }
@@ -128,7 +169,7 @@ pub fn hit(pos: Point<f64, Logical>, width: i32, height: i32, titlebar: bool) ->
 /// Cached title bar picture for one window.
 #[derive(Default)]
 pub struct DecoCache {
-    key: Option<(i32, String, bool, Option<Button>, u64)>,
+    key: Option<(i32, String, bool, Option<Button>, u64, bool)>,
     pub buffer: Option<MemoryRenderBuffer>,
 }
 
@@ -143,8 +184,17 @@ pub fn titlebar_buffer(window: &Window, focused: bool, hover: Option<Button>, th
     let title = title_of(window);
     let cache = window.user_data().get_or_insert(DecoState::default);
     let mut cache = cache.borrow_mut();
-    let key = (width, title.clone(), focused, hover, theme.generation);
+    let glass = is_glass(window);
+    let key = (width, title.clone(), focused, hover, theme.generation, glass);
     if cache.key.as_ref() != Some(&key) {
+        let mut themed;
+        let theme = if glass {
+            themed = theme.clone();
+            themed.s1[3] = GLASS_ALPHA;
+            &themed
+        } else {
+            theme
+        };
         let pixels = paint(width, &title, focused, hover, theme, font);
         cache.buffer = Some(MemoryRenderBuffer::from_slice(&pixels, Fourcc::Abgr8888, (width, TITLE_H), 1, Transform::Normal, None));
         cache.key = Some(key);

@@ -33,6 +33,8 @@ pub struct Key {
 pub struct Shown {
     pub key: Key,
     pub buffer: MemoryRenderBuffer,
+    /// The same picture, frosted: drawn behind glass windows.
+    pub frosted: MemoryRenderBuffer,
     pub since: Instant,
 }
 
@@ -49,6 +51,7 @@ pub struct Rendered {
     output: String,
     key: Key,
     rgba: Vec<u8>,
+    frosted: Vec<u8>,
 }
 
 pub struct Wallpapers {
@@ -78,10 +81,11 @@ impl Wallpapers {
         }
         let (w, h) = (r.key.width, r.key.height);
         let opaque = vec![Rectangle::<i32, Buffer>::from_size(Size::from((w, h)))];
-        let buffer = MemoryRenderBuffer::from_slice(&r.rgba, Fourcc::Abgr8888, (w, h), r.key.scale, Transform::Normal, Some(opaque));
+        let buffer = MemoryRenderBuffer::from_slice(&r.rgba, Fourcc::Abgr8888, (w, h), r.key.scale, Transform::Normal, Some(opaque.clone()));
+        let frosted = MemoryRenderBuffer::from_slice(&r.frosted, Fourcc::Abgr8888, (w, h), r.key.scale, Transform::Normal, Some(opaque));
         // Only one picture fades out at a time.
         screen.previous = screen.current.take();
-        screen.current = Some(Shown { key: r.key, buffer, since: Instant::now() });
+        screen.current = Some(Shown { key: r.key, buffer, frosted, since: Instant::now() });
     }
 
     /// Make sure `output` gets the picture it should show (called every frame).
@@ -104,9 +108,16 @@ impl Wallpapers {
             let pic = advina_wallpaper::render(&wp, key.width as u32, key.height as u32)
                 .or_else(|| advina_wallpaper::render(&advina_wallpaper::find(advina_wallpaper::DEFAULT), key.width as u32, key.height as u32));
             if let Some(pic) = pic {
-                let _ = tx.send(Rendered { output: name, key, rgba: pic.rgba });
+                let frosted = frost(&pic.rgba, pic.width as usize, pic.height as usize);
+                let _ = tx.send(Rendered { output: name, key, rgba: pic.rgba, frosted });
             }
         });
+    }
+
+    /// The frosted wallpaper of `output` (for glass windows), with its scale.
+    pub fn frosted(&self, output: &Output) -> Option<(MemoryRenderBuffer, i32)> {
+        let screens = self.screens.borrow();
+        screens.get(&output.name())?.current.as_ref().map(|c| (c.frosted.clone(), c.key.scale))
     }
 
     /// The pictures to draw for `output`, front first, with their opacity.
@@ -125,6 +136,106 @@ impl Wallpapers {
             out.push((prev.buffer.clone(), 1.0));
         }
         (out, t < 1.0)
+    }
+}
+
+/// Frosted glass: the picture shrunk, blurred, grown back smoothly and
+/// lightened a touch. Opaque RGBA in, opaque RGBA out.
+pub fn frost(rgba: &[u8], w: usize, h: usize) -> Vec<u8> {
+    const DOWN: usize = 8;
+    if w == 0 || h == 0 {
+        return rgba.to_vec();
+    }
+    let (sw, sh) = (w.div_ceil(DOWN).max(1), h.div_ceil(DOWN).max(1));
+    // Shrink: average of each DOWN×DOWN block.
+    let mut small = vec![[0f32; 3]; sw * sh];
+    for sy in 0..sh {
+        for sx in 0..sw {
+            let (mut acc, mut n) = ([0f32; 3], 0f32);
+            for y in sy * DOWN..((sy + 1) * DOWN).min(h) {
+                for x in sx * DOWN..((sx + 1) * DOWN).min(w) {
+                    let i = (y * w + x) * 4;
+                    for c in 0..3 {
+                        acc[c] += rgba[i + c] as f32;
+                    }
+                    n += 1.0;
+                }
+            }
+            small[sy * sw + sx] = acc.map(|v| v / n.max(1.0));
+        }
+    }
+    // Three box blurs, across then down (close to a gaussian).
+    let r = 3isize;
+    for _ in 0..3 {
+        let mut tmp = small.clone();
+        for y in 0..sh {
+            for x in 0..sw {
+                let mut acc = [0f32; 3];
+                for d in -r..=r {
+                    let xx = (x as isize + d).clamp(0, sw as isize - 1) as usize;
+                    for c in 0..3 {
+                        acc[c] += small[y * sw + xx][c];
+                    }
+                }
+                tmp[y * sw + x] = acc.map(|v| v / (2 * r + 1) as f32);
+            }
+        }
+        for y in 0..sh {
+            for x in 0..sw {
+                let mut acc = [0f32; 3];
+                for d in -r..=r {
+                    let yy = (y as isize + d).clamp(0, sh as isize - 1) as usize;
+                    for c in 0..3 {
+                        acc[c] += tmp[yy * sw + x][c];
+                    }
+                }
+                small[y * sw + x] = acc.map(|v| v / (2 * r + 1) as f32);
+            }
+        }
+    }
+    // Grow back with bilinear filtering, lightened by 8 %.
+    let mut out = vec![255u8; w * h * 4];
+    for y in 0..h {
+        let fy = ((y as f32 + 0.5) / DOWN as f32 - 0.5).clamp(0.0, (sh - 1) as f32);
+        let (y0, ty) = (fy.floor() as usize, fy.fract());
+        let y1 = (y0 + 1).min(sh - 1);
+        for x in 0..w {
+            let fx = ((x as f32 + 0.5) / DOWN as f32 - 0.5).clamp(0.0, (sw - 1) as f32);
+            let (x0, tx) = (fx.floor() as usize, fx.fract());
+            let x1 = (x0 + 1).min(sw - 1);
+            let i = (y * w + x) * 4;
+            for c in 0..3 {
+                let top = small[y0 * sw + x0][c] * (1.0 - tx) + small[y0 * sw + x1][c] * tx;
+                let bottom = small[y1 * sw + x0][c] * (1.0 - tx) + small[y1 * sw + x1][c] * tx;
+                let v = top * (1.0 - ty) + bottom * ty;
+                out[i + c] = (v * 0.92 + 255.0 * 0.08).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod frost_tests {
+    #[test]
+    fn frost_smooths_a_hard_edge() {
+        let (w, h) = (512, 16);
+        let mut px = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let v = if x < w / 2 { 0 } else { 255 };
+                let i = (y * w + x) * 4;
+                px[i..i + 4].copy_from_slice(&[v, v, v, 255]);
+            }
+        }
+        let f = super::frost(&px, w, h);
+        assert_eq!(f.len(), px.len());
+        let at = |x: usize| f[(8 * w + x) * 4];
+        // Far from the edge: about the original, lightened.
+        assert!(at(0) < 60 && at(511) > 230, "{} {}", at(0), at(511));
+        // Near the edge: in between, and rising across it.
+        assert!(at(250) > 40 && at(262) < 220 && at(250) < at(262), "{} {}", at(250), at(262));
+        assert!(f.chunks(4).all(|p| p[3] == 255));
     }
 }
 

@@ -101,6 +101,8 @@ pub struct Wm {
 
     pub seat: Seat<Self>,
     pub cursor_status: smithay::input::pointer::CursorImageStatus,
+    /// A resize arrow to show over a window edge (None: what the app asked for).
+    pub edge_cursor: Option<&'static str>,
     /// GPU buffer sharing (hardware mode only).
     pub dmabuf: Option<(smithay::wayland::dmabuf::DmabufState, smithay::wayland::dmabuf::DmabufGlobal)>,
 
@@ -193,6 +195,7 @@ impl Wm {
             popups: PopupManager::default(),
             seat,
             cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
+            edge_cursor: None,
             dmabuf: None,
             xwm: None,
             xdisplay: None,
@@ -258,28 +261,25 @@ impl Wm {
                     .map(|(s, p)| (s, (p + geo.loc + output_geo.loc).to_f64()))
             })
         };
-        in_layer(Layer::Overlay)
-            .or_else(|| self.x11_overlay_under(pos))
-            .or_else(|| in_layer(Layer::Top))
-            .or_else(|| {
-                if self.modal() {
-                    return None;
-                }
-                // Windows from the top: a title bar or resize edge hides what is below.
-                for window in self.space.elements().rev() {
-                    let Some(loc) = self.space.element_location(window) else { continue };
-                    if crate::deco::decorated_hit(window, pos - loc.to_f64()).is_some() {
-                        return None;
-                    }
-                    let render_loc = loc - window.geometry().loc;
-                    if let Some((s, p)) = window.surface_under(pos - render_loc.to_f64(), WindowSurfaceType::ALL) {
-                        return Some((s, (p + render_loc).to_f64()));
-                    }
-                }
-                None
-            })
-            .or_else(|| in_layer(Layer::Bottom).filter(|_| !self.modal()))
-            .or_else(|| in_layer(Layer::Background).filter(|_| !self.modal()))
+        if let Some(hit) = in_layer(Layer::Overlay).or_else(|| self.x11_overlay_under(pos)).or_else(|| in_layer(Layer::Top)) {
+            return Some(hit);
+        }
+        if self.modal() {
+            return None;
+        }
+        // Windows from the top: a title bar or resize edge hides what is below,
+        // widgets and wallpaper included.
+        for window in self.space.elements().rev() {
+            let Some(loc) = self.space.element_location(window) else { continue };
+            if crate::deco::decorated_hit(window, pos - loc.to_f64()).is_some() {
+                return None;
+            }
+            let render_loc = loc - window.geometry().loc;
+            if let Some((s, p)) = window.surface_under(pos - render_loc.to_f64(), WindowSurfaceType::ALL) {
+                return Some((s, (p + render_loc).to_f64()));
+            }
+        }
+        in_layer(Layer::Bottom).or_else(|| in_layer(Layer::Background))
     }
 
     pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {

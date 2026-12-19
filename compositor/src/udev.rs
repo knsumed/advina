@@ -682,7 +682,13 @@ fn cursor_elements<'a>(wm: &mut Wm, cursor: &mut Cursor, renderer: &mut UdevRend
     if matches!(wm.cursor_status, CursorImageStatus::Hidden) {
         return vec![];
     }
-    let (buf, hot) = cursor.image(scale.x.max(1.0) as u32);
+    // A resize arrow over a window edge, else what the app asked for.
+    let name = match (&wm.edge_cursor, &wm.cursor_status) {
+        (Some(n), _) => n.to_string(),
+        (None, CursorImageStatus::Named(icon)) => icon.name().to_string(),
+        _ => "default".to_string(),
+    };
+    let (buf, hot) = cursor.image(&name, scale.x.max(1.0) as u32);
     let loc = rel.to_physical(scale) - smithay::utils::Point::<f64, smithay::utils::Physical>::from((hot.0 as f64, hot.1 as f64));
     match MemoryRenderBufferRenderElement::from_buffer(renderer, loc, &buf, None, None, None, Kind::Cursor) {
         Ok(e) => vec![WmElement::Memory(e)],
@@ -692,25 +698,40 @@ fn cursor_elements<'a>(wm: &mut Wm, cursor: &mut Cursor, renderer: &mut UdevRend
 
 // ---------- cursor
 
+/// Pointer pictures from the cursor theme, loaded by name when first needed.
 pub struct Cursor {
-    images: Vec<xcursor::parser::Image>,
+    theme: String,
     size: u32,
-    cache: Option<(u32, MemoryRenderBuffer)>,
+    icons: HashMap<String, Vec<xcursor::parser::Image>>,
+    cache: HashMap<(String, u32), MemoryRenderBuffer>,
+}
+
+/// Other names the same picture goes by in cursor themes.
+fn cursor_names(name: &str) -> &'static [&'static str] {
+    match name {
+        "nw-resize" => &["nw-resize", "top_left_corner", "nwse-resize", "size_fdiag"],
+        "se-resize" => &["se-resize", "bottom_right_corner", "nwse-resize", "size_fdiag"],
+        "ne-resize" => &["ne-resize", "top_right_corner", "nesw-resize", "size_bdiag"],
+        "sw-resize" => &["sw-resize", "bottom_left_corner", "nesw-resize", "size_bdiag"],
+        "n-resize" => &["n-resize", "top_side", "ns-resize", "size_ver"],
+        "s-resize" => &["s-resize", "bottom_side", "ns-resize", "size_ver"],
+        "e-resize" => &["e-resize", "right_side", "ew-resize", "size_hor"],
+        "w-resize" => &["w-resize", "left_side", "ew-resize", "size_hor"],
+        "grabbing" => &["grabbing", "closedhand", "fleur", "dnd-move"],
+        "pointer" => &["pointer", "hand2", "pointing_hand"],
+        "text" => &["text", "xterm", "ibeam"],
+        _ => &[],
+    }
 }
 
 impl Cursor {
     fn load() -> Cursor {
         let theme = std::env::var("XCURSOR_THEME").unwrap_or_else(|_| "default".into());
         let size = std::env::var("XCURSOR_SIZE").ok().and_then(|s| s.parse().ok()).unwrap_or(24);
-        let images = xcursor::CursorTheme::load(&theme)
-            .load_icon("default")
-            .or_else(|| xcursor::CursorTheme::load("Adwaita").load_icon("default"))
-            .and_then(|p| {
-                let mut data = Vec::new();
-                std::fs::File::open(p).ok()?.read_to_end(&mut data).ok()?;
-                xcursor::parser::parse_xcursor(&data)
-            })
-            .unwrap_or_else(|| {
+        let mut c = Cursor { theme, size, icons: HashMap::new(), cache: HashMap::new() };
+        if c.find("default").is_none() {
+            c.icons.insert(
+                "default".into(),
                 vec![xcursor::parser::Image {
                     size: 32,
                     width: 64,
@@ -720,21 +741,51 @@ impl Cursor {
                     delay: 1,
                     pixels_rgba: include_bytes!("../resources/cursor.rgba").to_vec(),
                     pixels_argb: vec![],
-                }]
-            });
-        Cursor { images, size, cache: None }
+                }],
+            );
+        }
+        c
     }
 
-    /// The arrow picture and its hotspot.
-    fn image(&mut self, scale: u32) -> (MemoryRenderBuffer, (i32, i32)) {
-        let want = self.size * scale;
-        let img = self.images.iter().min_by_key(|i| (i.size as i32 - want as i32).abs()).unwrap();
-        let hot = (img.xhot as i32, img.yhot as i32);
-        if self.cache.as_ref().map(|c| c.0) != Some(img.size) {
-            let buf = MemoryRenderBuffer::from_slice(&img.pixels_rgba, Fourcc::Argb8888, (img.width as i32, img.height as i32), 1, Transform::Normal, None);
-            self.cache = Some((img.size, buf));
+    fn read(theme: &str, name: &str) -> Option<Vec<xcursor::parser::Image>> {
+        let path = xcursor::CursorTheme::load(theme).load_icon(name)?;
+        let mut data = Vec::new();
+        std::fs::File::open(path).ok()?.read_to_end(&mut data).ok()?;
+        xcursor::parser::parse_xcursor(&data).filter(|i| !i.is_empty())
+    }
+
+    /// Load `name` (or one of its other names) once; None if the theme lacks it.
+    fn find(&mut self, name: &str) -> Option<String> {
+        if self.icons.contains_key(name) {
+            return Some(name.to_string());
         }
-        (self.cache.as_ref().unwrap().1.clone(), hot)
+        let mut tries: Vec<&str> = vec![name];
+        tries.extend(cursor_names(name).iter().copied());
+        for n in tries {
+            for theme in [self.theme.clone(), "Adwaita".to_string()] {
+                if let Some(images) = Self::read(&theme, n) {
+                    self.icons.insert(name.to_string(), images);
+                    return Some(name.to_string());
+                }
+            }
+        }
+        // Remember the miss: the arrow stands in.
+        None
+    }
+
+    /// The picture called `name` (the arrow if the theme has none) and its hotspot.
+    fn image(&mut self, name: &str, scale: u32) -> (MemoryRenderBuffer, (i32, i32)) {
+        let name = self.find(name).unwrap_or_else(|| "default".to_string());
+        let want = self.size * scale;
+        let img = self.icons[&name].iter().min_by_key(|i| (i.size as i32 - want as i32).abs()).unwrap().clone();
+        let hot = (img.xhot as i32, img.yhot as i32);
+        let key = (name, img.size);
+        let buf = self
+            .cache
+            .entry(key)
+            .or_insert_with(|| MemoryRenderBuffer::from_slice(&img.pixels_rgba, Fourcc::Argb8888, (img.width as i32, img.height as i32), 1, Transform::Normal, None))
+            .clone();
+        (buf, hot)
     }
 }
 

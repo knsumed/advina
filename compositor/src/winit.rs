@@ -113,6 +113,16 @@ pub fn init_winit(
                 state.popups.cleanup();
                 let _ = state.display_handle.flush_clients();
 
+                // Show the same pointer shape on the host window.
+                let name = match (&state.edge_cursor, &state.cursor_status) {
+                    (Some(n), _) => *n,
+                    (None, smithay::input::pointer::CursorImageStatus::Named(icon)) => icon.name(),
+                    _ => "default",
+                };
+                if let Ok(icon) = name.parse::<smithay::reexports::winit::window::CursorIcon>() {
+                    backend.window().set_cursor(icon);
+                }
+
                 // Ask for redraw to schedule new frame.
                 backend.window().request_redraw();
             }

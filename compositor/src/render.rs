@@ -138,6 +138,17 @@ where
                 out.push(WmElement::Memory(e));
             }
         }
+        // Frosted glass: the blurred wallpaper right behind the window.
+        if deco::is_glass(w) && rw > 0 && rh > 0 {
+            if let Some((frosted, _)) = wm.wallpapers.frosted(output) {
+                let rel = rect_loc - output_geo.loc;
+                let src = smithay::utils::Rectangle::<f64, smithay::utils::Logical>::new((rel.x as f64, rel.y as f64).into(), (rw as f64, rh as f64).into());
+                let pos = to_phys(rect_loc).to_f64();
+                if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, pos, &frosted, Some(alpha), Some(src), Some((rw, rh).into()), Kind::Unspecified) {
+                    out.push(WmElement::Memory(e));
+                }
+            }
+        }
         if let Some((_, shadow)) = &frame_and_shadow {
             let s = deco::SHADOW;
             let pos = to_phys(rect_loc - Point::from((s, s - 8))).to_f64();
