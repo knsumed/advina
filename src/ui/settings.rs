@@ -1785,8 +1785,8 @@ fn misc_page(s: &Settings) -> Element<'_, Msg> {
     let mut rows = vec![line(
         p,
         "Minimize animation",
-        Some("Magic Lamp pours the window into the dock, or the bottom of the screen".into()),
-        segmented(p, &[("lamp", "Magic Lamp"), ("fade", "Fade"), ("none", "None")], &c.minimize_animation, |v| Msg::Set("minimize_animation", Val::Str(v.into()))),
+        Some("Turn on Magic Lamp to pour the window into the dock, or the bottom of the screen".into()),
+        segmented(p, &[("fade", "Fade"), ("lamp", "Magic Lamp"), ("none", "None")], &c.minimize_animation, |v| Msg::Set("minimize_animation", Val::Str(v.into()))),
     )];
     if c.minimize_animation != "none" {
         let speed = c.minimize_speed.clamp(1, 10);

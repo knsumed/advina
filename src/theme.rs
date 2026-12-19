@@ -155,7 +155,7 @@ impl Default for Config {
             game_no_animations: true,
             game_pause_widgets: true,
             game_performance: true,
-            minimize_animation: "lamp".into(),
+            minimize_animation: "fade".into(),
             minimize_speed: 5,
             terminal: String::new(),
         }

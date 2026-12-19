@@ -58,7 +58,7 @@ impl Default for Config {
             game_quiet: true,
             game_no_animations: true,
             game_performance: true,
-            minimize_animation: "lamp".into(),
+            minimize_animation: "fade".into(),
             minimize_speed: 5,
         }
     }
@@ -227,8 +227,8 @@ impl Theme {
             game_no_animations: cfg.game_no_animations,
             game_performance: cfg.game_performance,
             minimize_animation: match cfg.minimize_animation.as_str() {
-                "fade" | "none" => cfg.minimize_animation,
-                _ => "lamp".into(),
+                "lamp" | "none" => cfg.minimize_animation,
+                _ => "fade".into(),
             },
             minimize_secs: minimize_secs(cfg.minimize_speed),
         }
