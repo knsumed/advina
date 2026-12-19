@@ -132,8 +132,10 @@ impl Renderer {
                     let render_span = debug::render(debug::Primitive::Triangle);
 
                     for group in &layer.primitives {
+                        // advina: the clip bounds already carry the
+                        // group's transformation (see Layer::draw_primitive_group);
+                        // applying it again pushed canvases off their clip.
                         let Some(group_bounds) = (group.clip_bounds()
-                            * group.transformation()
                             * scale_factor)
                             .intersection(&layer_bounds)
                         else {

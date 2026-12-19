@@ -70,6 +70,23 @@ impl From<WlSurface> for KbFocus {
     }
 }
 
+impl From<smithay::desktop::PopupKind> for KbFocus {
+    fn from(p: smithay::desktop::PopupKind) -> Self {
+        KbFocus::Wl(p.wl_surface().clone())
+    }
+}
+
+/// Menus only exist on Wayland surfaces, so a popup grab never holds an
+/// X11 window without one.
+impl From<KbFocus> for WlSurface {
+    fn from(f: KbFocus) -> Self {
+        match f {
+            KbFocus::Wl(s) => s,
+            KbFocus::X11(x) => x.wl_surface().expect("X11 window without a surface in a menu grab"),
+        }
+    }
+}
+
 impl IsAlive for KbFocus {
     fn alive(&self) -> bool {
         match self {

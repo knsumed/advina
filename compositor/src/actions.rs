@@ -270,7 +270,12 @@ impl Wm {
         let kb = self.seat.get_keyboard()?;
         match kb.current_focus()? {
             crate::xwayland::KbFocus::X11(x) => self.window_for_x11(&x),
-            crate::xwayland::KbFocus::Wl(s) => self.window_for_surface(&s),
+            // A menu has the keys while open: its window is the one behind.
+            crate::xwayland::KbFocus::Wl(s) => self.window_for_surface(&s).or_else(|| {
+                let popup = self.popups.find_popup(&s)?;
+                let root = smithay::desktop::find_popup_root_surface(&popup).ok()?;
+                self.window_for_surface(&root)
+            }),
         }
     }
 
