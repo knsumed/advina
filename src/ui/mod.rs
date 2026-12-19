@@ -20,6 +20,7 @@ pub mod store;
 pub mod sysmon;
 pub mod terminal;
 pub mod viewer;
+pub mod emoji;
 pub mod welcome;
 pub mod widgets;
 pub mod wallpapers;

@@ -152,3 +152,6 @@ impl XdgDecorationHandler for Wm {
 }
 delegate_xdg_decoration!(Wm);
 delegate_viewporter!(Wm);
+
+// Virtual keyboards: the emoji picker types its emoji with wtype.
+smithay::delegate_virtual_keyboard_manager!(Wm);

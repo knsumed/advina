@@ -45,6 +45,8 @@ Recommends:     playerctl
 Recommends:     power-profiles-daemon
 Recommends:     cliphist
 Recommends:     wl-clipboard
+Recommends:     wtype
+Recommends:     google-noto-color-emoji-fonts
 Recommends:     foot
 Recommends:     xdg-utils
 Recommends:     adwaita-cursor-theme

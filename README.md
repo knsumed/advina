@@ -103,6 +103,7 @@ Dans la session, `Super+Shift+E` quitte advina.
 | Alt+Super+C | Enregistrer l’écran (encore une fois pour arrêter) |
 | Super+Ctrl+← / → , Super+Page préc./suiv. | Bureau précédent / suivant |
 | Super+E | Fichiers |
+| Super+. (ou Super+;) | Emoji : chercher, cliquer, il est tapé dans l'app (et copié) |
 | Ctrl+Alt+T | Terminal |
 | Ctrl+Alt+Suppr | Menu d'alimentation |
 | Super+F / double-clic sur le titre | Agrandir |
@@ -214,6 +215,16 @@ alertes critiques, entourées de la couleur d'accent. Les 50 dernières sont
 gardées dans le panneau rapide (section « Notifications », avec « Clear » et
 « Do not disturb » qui cache les bulles sans rien perdre).
 
+Sous le volume du panneau rapide, chaque appli qui joue du son (navigateur,
+Discord, jeu…) a son propre curseur ; un clic sur sa pastille la coupe.
+
+## Emoji
+
+`advina emoji` (Super+. ou Super+;) : cherchez (« heart », « thumbs up »…)
+ou parcourez par catégorie (Tab pour passer à la suivante), puis cliquez ou
+Entrée : l'emoji est tapé dans l'appli où vous étiez (avec `wtype`) et copié
+dans le presse-papier. Les derniers utilisés sont en premier.
+
 ## Fichiers
 
 `advina files [dossier]` (Super+E, ou « Files » dans la recherche) : le
@@ -291,10 +302,13 @@ les widgets de la maquette, au-dessus du fond d'écran et sous les fenêtres :
   la dernière prévision est gardée hors ligne.
 - **Paroles** (en bas à droite) : paroles synchronisées depuis LRCLIB, la ligne
   chantée en couleur d'accent.
+- **Notes** (en haut à gauche) : un pense-bête ; cliquez dedans et écrivez,
+  c'est enregistré tout seul dans `~/.config/advina/notes.txt`. Attrapez-le
+  par son titre pour le déplacer.
 
 **Les placer** : attrapez un widget par une partie sans bouton, glissez-le et
 lâchez-le où vous voulez sur le bureau ; il garde sa place (clés
-`widget_usage`, `widget_music`, `widget_weather`, `widget_lyrics` du config,
+`widget_usage`, `widget_music`, `widget_weather`, `widget_lyrics`, `widget_notes` du config,
 `"x,y"` de 0 à 1, ou `"off"`). Réglages › Desktop montre aussi le bureau en
 petit pour les déplacer un par un, un interrupteur par widget et « Usual
 places » pour tout remettre.

@@ -151,6 +151,7 @@ impl Wm {
         let data_control_state =
             DataControlState::new::<Self, _>(&dh, Some(&primary_selection_state), |_| true);
         let viewporter_state = ViewporterState::new::<Self>(&dh);
+        smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState::new::<Self, _>(&dh, |_| true);
         // Games: mouse lock and raw mouse movement.
         smithay::wayland::pointer_constraints::PointerConstraintsState::new::<Self>(&dh);
         smithay::wayland::relative_pointer::RelativePointerManagerState::new::<Self>(&dh);

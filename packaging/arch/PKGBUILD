@@ -24,6 +24,8 @@ optdepends=(
   'power-profiles-daemon: power modes'
   'cliphist: clipboard history'
   'wl-clipboard: clipboard history'
+  'wtype: emoji picker types into apps'
+  'noto-fonts-emoji: colour emoji'
   'foot: terminal'
   'xdg-utils: open the settings file'
   'adwaita-cursors: cursor theme'

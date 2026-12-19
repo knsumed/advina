@@ -131,6 +131,7 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
     }
     let action = match raw {
         keysyms::KEY_space => sh("advina search"),
+        keysyms::KEY_period | keysyms::KEY_semicolon => sh("advina emoji"),
         keysyms::KEY_a | keysyms::KEY_A | keysyms::KEY_Tab => Action::Overview,
         keysyms::KEY_Page_Up => Action::WorkspaceBy(-1),
         keysyms::KEY_Page_Down => Action::WorkspaceBy(1),

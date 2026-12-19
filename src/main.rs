@@ -16,6 +16,7 @@
 //!   advina welcome  first-start setup (--first-run: only until finished once)
 //!   advina settings-file open config.toml in an editor
 //!   advina viewer [FILE|FOLDER]  the Image Viewer
+//!   advina emoji             the emoji picker (Super+.)
 //!   advina update   update the system in a terminal
 //!   advina fetch    fastfetch in the theme colours
 
@@ -60,7 +61,7 @@ fn pick_renderer(cmd: &str) {
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "bar".into());
     pick_renderer(&cmd);
-    let popup = matches!(cmd.as_str(), "panel" | "search" | "music" | "power" | "wallpapers" | "menu");
+    let popup = matches!(cmd.as_str(), "panel" | "search" | "music" | "power" | "wallpapers" | "menu" | "emoji");
     if popup {
         // Pressing the same button again closes the popup.
         if sys::toggle_instance(&cmd) {
@@ -114,6 +115,7 @@ fn main() {
         }
         "panel" => ui::panel::run(),
         "search" => ui::search::run(),
+        "emoji" => ui::emoji::run(),
         "music" => ui::music::run(),
         "power" => ui::power::run(),
         "wallpapers" => ui::wallpapers::run(),
