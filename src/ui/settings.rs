@@ -1319,6 +1319,7 @@ fn keyboard(s: &Settings) -> Element<'_, Msg> {
         ("Super + W", "Wallpapers"),
         ("Ctrl + Alt + T", "Terminal"),
         ("Super + F", "Maximize"),
+        ("F11", "Full screen and back"),
         ("Super + M", "Minimize"),
         ("Super + H", "Settings"),
         ("Super + Return", "Terminal"),

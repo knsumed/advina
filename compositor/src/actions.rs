@@ -104,6 +104,8 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
         keysyms::KEY_XF86AudioPrev => return Some(sh("playerctl previous")),
         keysyms::KEY_XF86MonBrightnessUp => return Some(sh("brightnessctl set 5%+")),
         keysyms::KEY_XF86MonBrightnessDown => return Some(sh("brightnessctl set 5%-")),
+        // F11 alone puts the focused window in full screen and back.
+        keysyms::KEY_F11 if !mods.logo && !mods.ctrl && !mods.alt && !mods.shift => return Some(Action::ToggleFullscreen),
         _ => {}
     }
     if !mods.logo {
@@ -139,7 +141,6 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
         keysyms::KEY_w | keysyms::KEY_W => sh("advina wallpapers"),
         keysyms::KEY_Return => sh("${ADVINA_TERMINAL:-advina terminal}"),
         keysyms::KEY_e | keysyms::KEY_E if mods.shift => Action::Quit,
-        keysyms::KEY_f | keysyms::KEY_F if mods.shift => Action::ToggleFullscreen,
         keysyms::KEY_f | keysyms::KEY_F => Action::ToggleMaximize,
         keysyms::KEY_m | keysyms::KEY_M => Action::Minimize,
         keysyms::KEY_l | keysyms::KEY_L => Action::Spawn(vec!["advina".into(), "lock".into()]),

@@ -105,7 +105,7 @@ Dans la session, `Super+Shift+E` quitte advina.
 | Ctrl+Alt+T | Terminal |
 | Ctrl+Alt+Suppr | Menu d'alimentation |
 | Super+F / double-clic sur le titre | Agrandir |
-| Super+Shift+F | Plein écran |
+| F11 | Plein écran (et retour) |
 | Super+M | Réduire |
 | Super+glisser (gauche / droit) | Déplacer / redimensionner (n'importe où dans la fenêtre) |
 | Super+H | Réglages |
