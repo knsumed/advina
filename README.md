@@ -232,6 +232,28 @@ le change.
 | Alt+← / Alt+→ | Précédent / suivant |
 | Flèches, Début, Fin | Se déplacer |
 
+## Widgets
+
+`advina widgets` (lancé par le compositeur au démarrage) pose sur le bureau
+les widgets de la maquette, au-dessus du fond d'écran et sous les fenêtres :
+
+- **Système** (en haut à droite) : CPU, GPU et RAM dans des badges festonnés
+  avec un anneau. Le GPU est lu dans sysfs (AMD, Intel Xe) ou avec
+  `nvidia-smi` ; sans chiffre GPU, c'est le disque qui est montré.
+- **Lecture en cours** (en bas à gauche) : le disque tourne pendant la musique,
+  l'onde avance avec la chanson ; précédent, -10 s, lecture/pause, +10 s,
+  suivant (via `playerctl`, donc n'importe quel lecteur MPRIS).
+- **Météo** : température, ciel et 3 jours, depuis Open-Meteo (gratuit, sans
+  compte). La ville se règle dans Réglages › Apparence › Desktop ; vide, elle
+  est trouvée à partir de la connexion internet. Actualisée toutes les 30 min,
+  la dernière prévision est gardée hors ligne.
+- **Paroles** (en bas à droite) : paroles synchronisées depuis LRCLIB, la ligne
+  chantée en couleur d'accent.
+
+Les widgets évitent la barre où qu'elle soit, suivent les couleurs, et
+s'enlèvent avec l'interrupteur « Widgets » des Réglages. Clic droit à côté :
+toujours le menu du bureau.
+
 ## Boutique (Flatpak)
 
 `advina store` (ou « Store » dans la recherche) : chercher, installer, mettre
@@ -282,7 +304,7 @@ verrouillage, les Réglages, l'assistant de bienvenue et les apps X11
 (`advina-compositor --nested`).
 
 Pas encore : le mode matériel (`--tty`) est écrit mais **pas encore testé sur
-une vraie machine** ; les widgets. Merci
+une vraie machine**. Merci
 d'ouvrir une issue si quelque chose casse.
 
 ## Développement
@@ -308,5 +330,4 @@ the advina shell (bar, quick panel, search, music, power menu).
 **Install:** `curl -fsSL https://raw.githubusercontent.com/knsumed/advina/main/install.sh | bash`
 (or clone and run `./install.sh`), then log out and pick **advina** at login.
 Shortcuts and settings are in the tables above. The hardware (`--tty`) mode
-has not been tested on real machines yet; the widgets exist only in the
-mockup so far.
+has not been tested on real machines yet.

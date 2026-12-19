@@ -15,6 +15,7 @@ pub mod search;
 pub mod settings;
 pub mod store;
 pub mod welcome;
+pub mod widgets;
 pub mod wallpapers;
 
 use crate::theme::Palette;

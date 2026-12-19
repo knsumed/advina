@@ -6,7 +6,7 @@
 use super::{icon, pill};
 use crate::sys;
 use crate::theme::{accent_hex, bar_item_label, hex, surfaces, Config, Palette, BAR_END, BAR_START};
-use iced::widget::{button, column, container, image, pick_list, row, scrollable, slider, text, toggler, Space};
+use iced::widget::{button, column, container, image, pick_list, row, scrollable, slider, text, text_input, toggler, Space};
 use iced::{Alignment, Background, Border, Color, ContentFit, Element, Font, Length, Subscription, Task, Theme};
 use std::time::Duration;
 
@@ -85,6 +85,8 @@ struct Settings {
     speed: f64,
     about: Vec<(&'static str, String)>,
     screens: super::screens::Screens,
+    /// The weather town while it is being typed.
+    place: String,
 }
 
 #[derive(Debug, Clone)]
@@ -112,6 +114,9 @@ enum Msg {
     Sink(u32),
     Password,
     Screens(super::screens::DMsg),
+    Widgets(bool),
+    Place(String),
+    PlaceDone,
     Tick,
 }
 
@@ -190,7 +195,9 @@ impl Settings {
             sinks: Vec::new(),
             about: about(),
             screens: super::screens::Screens::load(),
+            place: String::new(),
         };
+        s.place = s.cfg.weather_place.clone();
         s.refresh();
         s
     }
@@ -303,6 +310,15 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
             s.profile = Some(p.into());
         }
         Msg::Screens(d) => s.screens.update(d),
+        Msg::Widgets(on) => {
+            s.set("widgets", Val::Bool(on));
+            // The widgets close by themselves when turned off.
+            if on {
+                sys::spawn(&sys::self_exe(), &["widgets"]);
+            }
+        }
+        Msg::Place(v) => s.place = v,
+        Msg::PlaceDone => s.set("weather_place", Val::Str(s.place.trim().to_string())),
         Msg::Tick => {
             s.screens.update(super::screens::DMsg::Tick);
             s.refresh();
@@ -316,6 +332,25 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
 }
 
 // ---------------------------------------------------------------- widgets
+
+/// The weather town, saved on Enter or when the field loses focus.
+fn place_input(s: &Settings) -> Element<'_, Msg> {
+    let p = s.p;
+    let changed = s.place.trim() != s.cfg.weather_place;
+    let input = text_input("Automatic", &s.place).on_input(Msg::Place).on_submit(Msg::PlaceDone).size(14).padding([8, 14]).width(200).style(move |_, _| text_input::Style {
+        background: Background::Color(p.s0),
+        border: Border { radius: 16.0.into(), width: 1.0, color: p.s3 },
+        icon: p.muted,
+        placeholder: p.muted,
+        value: p.text,
+        selection: Color { a: 0.5, ..p.accent },
+    });
+    let mut r = row![input].spacing(8).align_y(Alignment::Center);
+    if changed {
+        r = r.push(button(text("Save").size(13)).padding([7, 14]).style(super::pill(p, true, p.s2, 16.0)).on_press(Msg::PlaceDone));
+    }
+    r.into()
+}
 
 fn title<'a>(p: Palette, t: &'a str) -> Element<'a, Msg> {
     text(t).size(26).font(Font { weight: iced::font::Weight::Bold, ..Font::default() }).color(p.text).into()
@@ -440,6 +475,10 @@ fn appearance(s: &Settings) -> Element<'_, Msg> {
         group(p, "Text and motion", vec![
             line(p, "Font", Some("Used after the next login".into()), font.into()),
             line(p, "Animations", Some("Windows and wallpapers fade in".into()), switch(p, s.cfg.animations, |b| Msg::Set("animations", Val::Bool(b)))),
+        ]),
+        group(p, "Desktop", vec![
+            line(p, "Widgets", Some("System usage, music, weather and lyrics on the desktop".into()), switch(p, s.cfg.widgets, Msg::Widgets)),
+            line(p, "Weather town", Some("Leave empty to find it from your internet connection".into()), place_input(s)),
         ]),
     ]
     .spacing(22)

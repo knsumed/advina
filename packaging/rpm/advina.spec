@@ -32,6 +32,7 @@ Requires:       libseat
 Requires:       libdrm
 Requires:       pam
 Recommends:     xorg-x11-server-Xwayland
+Recommends:     curl
 Recommends:     flatpak
 Recommends:     libnotify
 Recommends:     greetd

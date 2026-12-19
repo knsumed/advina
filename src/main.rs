@@ -12,12 +12,14 @@
 //!   advina greeter  the login screen (run by greetd)
 //!   advina store    the Store (Flatpak apps from Flathub)
 //!   advina files [folder]  the Files app
+//!   advina widgets  desktop widgets (started by the compositor)
 //!   advina welcome  first-start setup (--first-run: only until finished once)
 //!   advina settings-file open config.toml in an editor
 
 mod apps;
 mod displays;
 mod files;
+mod widgetdata;
 mod flatpak;
 mod greetd;
 mod notify;
@@ -27,7 +29,7 @@ mod theme;
 mod ui;
 
 fn usage() {
-    eprintln!("usage: advina <bar|panel|search|music|power|wallpapers|menu|settings|store|files|welcome|lock|greeter>");
+    eprintln!("usage: advina <bar|panel|search|music|power|wallpapers|menu|settings|store|files|widgets|welcome|lock|greeter>");
 }
 
 fn main() {
@@ -48,6 +50,14 @@ fn main() {
                 return;
             }
             ui::notifications::run()
+        }
+        "widgets" => {
+            if sys::already_running("widgets") {
+                return;
+            }
+            let r = ui::widgets::run();
+            sys::release_instance("widgets");
+            r
         }
         "panel" => ui::panel::run(),
         "search" => ui::search::run(),

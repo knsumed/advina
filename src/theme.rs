@@ -48,6 +48,10 @@ pub struct Config {
     pub sleep_after: u32,
     /// Notifications are kept in the list but not shown as popups.
     pub do_not_disturb: bool,
+    /// System usage, music, weather and lyrics on the desktop.
+    pub widgets: bool,
+    /// Town for the weather widget; empty: found from the internet connection.
+    pub weather_place: String,
 }
 
 impl Default for Config {
@@ -74,6 +78,8 @@ impl Default for Config {
             super_action: "search".into(),
             sleep_after: 0,
             do_not_disturb: false,
+            widgets: true,
+            weather_place: String::new(),
         }
     }
 }
