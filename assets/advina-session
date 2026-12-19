@@ -18,6 +18,13 @@ if [ -r "$ENV_FILE" ]; then
     . "$ENV_FILE"
     set +a
 fi
+# Keep what the compositor prints, so a session that fails to start can be
+# looked at afterwards (advina-report gathers it). The previous log is kept.
+LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/advina"
+mkdir -p "$LOG_DIR"
+[ -f "$LOG_DIR/session.log" ] && mv -f "$LOG_DIR/session.log" "$LOG_DIR/session.old.log"
+exec >>"$LOG_DIR/session.log" 2>&1
+echo "advina session started $(date)"
 # Apps and the notification service talk over the session bus: start one if
 # the login did not.
 if [ -z "$DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-run-session >/dev/null 2>&1; then

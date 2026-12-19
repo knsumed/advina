@@ -1,0 +1,48 @@
+#!/bin/sh
+# Gathers what is needed to understand a problem with advina into one text
+# file: system, graphics card, driver, session log. Nothing is sent anywhere;
+# the path of the file is printed at the end.
+OUT="${1:-$HOME/advina-report.txt}"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/advina"
+section() { printf '\n===== %s =====\n' "$1"; }
+run() { printf '$ %s\n' "$*"; "$@" 2>&1 || true; }
+{
+    echo "advina report $(date)"
+    section "System"
+    cat /etc/os-release 2>/dev/null | grep -E '^(NAME|ID|ID_LIKE|VERSION_ID|BUILD_ID)='
+    run uname -srm
+    section "advina"
+    for b in advina advina-compositor advina-session advina-admin; do
+        printf '%s: %s\n' "$b" "$(command -v "$b" || echo missing)"
+    done
+    [ -d "${XDG_CONFIG_HOME:-$HOME/.config}/advina" ] && run ls -la "${XDG_CONFIG_HOME:-$HOME/.config}/advina"
+    section "Graphics"
+    if command -v lspci >/dev/null 2>&1; then
+        lspci -nnk 2>/dev/null | grep -EA3 'VGA|3D|Display'
+    else
+        echo "lspci missing (install pciutils)"
+    fi
+    run ls -l /dev/dri
+    for c in /sys/class/drm/card*-*; do
+        [ -e "$c/status" ] && printf '%s: %s\n' "${c##*/}" "$(cat "$c/status")"
+    done
+    if [ -e /sys/module/nvidia_drm/parameters/modeset ]; then
+        printf 'nvidia-drm modeset: %s\n' "$(cat /sys/module/nvidia_drm/parameters/modeset)"
+    fi
+    grep -o 'nvidia[^ ]*' /proc/cmdline 2>/dev/null
+    section "Session"
+    printf 'XDG_SESSION_TYPE=%s XDG_CURRENT_DESKTOP=%s WAYLAND_DISPLAY=%s\n' \
+        "$XDG_SESSION_TYPE" "$XDG_CURRENT_DESKTOP" "$WAYLAND_DISPLAY"
+    run id
+    run loginctl show-session "${XDG_SESSION_ID:-self}" -p Type -p Seat -p VTNr -p Active
+    for s in seatd sddm greetd gdm lightdm; do
+        systemctl is-active "$s" >/dev/null 2>&1 && echo "running: $s"
+    done
+    for f in session.log session.old.log; do
+        section "$f (last 200 lines)"
+        if [ -f "$STATE/$f" ]; then tail -n 200 "$STATE/$f"; else echo "none"; fi
+    done
+    section "Kernel messages about graphics"
+    journalctl -k -b --no-pager 2>/dev/null | grep -iE 'drm|nvidia|amdgpu|i915|xe ' | tail -n 40
+} >"$OUT" 2>&1
+echo "Report written to $OUT"

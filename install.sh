@@ -44,9 +44,9 @@ detect_distro() {
 
 # What it takes to build advina, then what the desktop uses at run time
 # (those are tried one by one, a missing one only gives a warning).
-RUNTIME_ARCH="pipewire wireplumber brightnessctl networkmanager bluez bluez-utils playerctl power-profiles-daemon wlsunset cliphist wl-clipboard foot xdg-utils adwaita-cursors xdg-desktop-portal-gtk"
-RUNTIME_FEDORA="pipewire wireplumber brightnessctl NetworkManager bluez playerctl power-profiles-daemon wlsunset cliphist wl-clipboard foot xdg-utils adwaita-cursor-theme xdg-desktop-portal-gtk"
-RUNTIME_DEBIAN="pipewire wireplumber brightnessctl network-manager bluez playerctl power-profiles-daemon wlsunset cliphist wl-clipboard foot xdg-utils adwaita-icon-theme dbus-user-session xdg-desktop-portal-gtk"
+RUNTIME_ARCH="pipewire wireplumber brightnessctl networkmanager bluez bluez-utils playerctl power-profiles-daemon wlsunset cliphist wl-clipboard foot xdg-utils adwaita-cursors xdg-desktop-portal-gtk xorg-xwayland libnotify flatpak pciutils"
+RUNTIME_FEDORA="pipewire wireplumber brightnessctl NetworkManager bluez playerctl power-profiles-daemon wlsunset cliphist wl-clipboard foot xdg-utils adwaita-cursor-theme xdg-desktop-portal-gtk xorg-x11-server-Xwayland libnotify flatpak pciutils"
+RUNTIME_DEBIAN="pipewire wireplumber brightnessctl network-manager bluez playerctl power-profiles-daemon wlsunset cliphist wl-clipboard foot xdg-utils adwaita-icon-theme dbus-user-session xdg-desktop-portal-gtk xwayland libnotify-bin flatpak pciutils"
 
 install_packages() {
     case "$1" in
@@ -145,6 +145,8 @@ main() {
     step "Done"
     echo "Log out, choose \"advina\" on the login screen, and log in."
     echo "Tap Super: search   Super+Q: close   Super+1..4: workspaces   Alt+Tab: switch"
+    echo "If something goes wrong: Ctrl+Alt+F3 for a text console, log in, run"
+    echo "advina-report and send the file ~/advina-report.txt it writes."
 }
 
 # NVIDIA's own driver needs kernel modesetting for any Wayland desktop.
@@ -160,7 +162,9 @@ check_nvidia() {
     if [ "$modeset" != "Y" ]; then
         echo "  Modesetting is off. Add  nvidia-drm.modeset=1  to the kernel parameters"
         echo "  (GRUB: GRUB_CMDLINE_LINUX in /etc/default/grub, then update-grub or"
-        echo "  grub2-mkconfig -o /boot/grub2/grub.cfg) and restart."
+        echo "  grub2-mkconfig -o /boot/grub2/grub.cfg; Limine: KERNEL_CMDLINE in"
+        echo "  /etc/default/limine; systemd-boot: LINUX_OPTIONS in /etc/sdboot-manage.conf)"
+        echo "  and restart."
     else
         echo "  Modesetting is on: OK."
     fi

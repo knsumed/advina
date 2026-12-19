@@ -34,7 +34,8 @@ install:
 	install -Dm755 assets/advina-session $(DESTDIR)$(PREFIX)/bin/advina-session
 	install -Dm755 assets/advina-use-greeter $(DESTDIR)$(PREFIX)/bin/advina-use-greeter
 	install -Dm755 assets/advina-admin $(DESTDIR)$(PREFIX)/bin/advina-admin
-	sed -i 's|^exec advina-compositor|exec $(PREFIX)/bin/advina-compositor|' $(DESTDIR)$(PREFIX)/bin/advina-session
+	install -Dm755 assets/advina-report $(DESTDIR)$(PREFIX)/bin/advina-report
+	sed -i 's|advina-compositor$$|$(PREFIX)/bin/advina-compositor|' $(DESTDIR)$(PREFIX)/bin/advina-session
 	install -d $(DESTDIR)$(SESSIONDIR)
 	sed 's|^Exec=.*|Exec=$(PREFIX)/bin/advina-session|' assets/advina.desktop >$(DESTDIR)$(SESSIONDIR)/advina.desktop
 	chmod 644 $(DESTDIR)$(SESSIONDIR)/advina.desktop
@@ -51,7 +52,7 @@ install:
 
 uninstall:
 	# advina-wm is the old name of advina-compositor.
-	rm -f $(DESTDIR)$(PREFIX)/bin/advina $(DESTDIR)$(PREFIX)/bin/advina-compositor $(DESTDIR)$(PREFIX)/bin/advina-wm $(DESTDIR)$(PREFIX)/bin/advina-session $(DESTDIR)$(PREFIX)/bin/advina-use-greeter $(DESTDIR)$(PREFIX)/bin/advina-admin
+	rm -f $(DESTDIR)$(PREFIX)/bin/advina $(DESTDIR)$(PREFIX)/bin/advina-compositor $(DESTDIR)$(PREFIX)/bin/advina-wm $(DESTDIR)$(PREFIX)/bin/advina-session $(DESTDIR)$(PREFIX)/bin/advina-use-greeter $(DESTDIR)$(PREFIX)/bin/advina-admin $(DESTDIR)$(PREFIX)/bin/advina-report
 	rm -f $(DESTDIR)$(SESSIONDIR)/advina.desktop $(DESTDIR)$(PAMDIR)/advina-lock
 	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/advina.svg $(DESTDIR)$(PREFIX)/share/applications/advina-settings.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-store.desktop $(DESTDIR)$(PREFIX)/share/applications/advina-files.desktop
 	rm -rf $(DESTDIR)$(PREFIX)/share/advina $(DESTDIR)$(PREFIX)/share/doc/advina

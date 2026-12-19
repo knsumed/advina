@@ -50,6 +50,20 @@ paquets apt / dnf / pacman viendront plus tard (les recettes sont déjà dans
 
 Mettre à jour : relancer la même commande (ou `git pull && ./install.sh`).
 
+### Si ça ne démarre pas
+
+La session écrit tout ce que le compositeur affiche dans
+`~/.local/state/advina/session.log` (la précédente est gardée dans
+`session.old.log`). Si l'écran reste noir ou revient à l'écran de connexion :
+
+1. `Ctrl+Alt+F3` pour une console texte, se connecter ;
+2. lancer `advina-report` : il écrit `~/advina-report.txt` (système, carte
+   graphique, pilote, état de nvidia-drm, fin du journal de session). Rien
+   n'est envoyé nulle part ;
+3. joindre ce fichier à une issue.
+
+Dans la session, `Super+Shift+E` quitte advina.
+
 ## Raccourcis
 
 | Touches | Action |
