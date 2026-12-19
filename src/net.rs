@@ -1,0 +1,299 @@
+//! Wi-Fi (NetworkManager, through nmcli) and Bluetooth (BlueZ, through
+//! bluetoothctl) for Settings > Connections and the small connect windows.
+//!
+//! Everything here blocks: call it from a thread, never from `update`.
+
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// Run a command for at most `limit`; (succeeded, stdout + stderr).
+fn run_all(cmd: &str, args: &[&str], limit: Duration) -> (bool, String) {
+    let Ok(mut child) = Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() else {
+        return (false, format!("{cmd} is not installed"));
+    };
+    let mut out = child.stdout.take();
+    let mut err = child.stderr.take();
+    let o = std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(o) = out.as_mut() {
+            let _ = o.read_to_string(&mut s);
+        }
+        s
+    });
+    let e = std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(e) = err.as_mut() {
+            let _ = e.read_to_string(&mut s);
+        }
+        s
+    });
+    let start = Instant::now();
+    let ok = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st.success(),
+            Ok(None) if start.elapsed() < limit => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break false;
+            }
+        }
+    };
+    let text = format!("{}{}", o.join().unwrap_or_default(), e.join().unwrap_or_default());
+    (ok, text)
+}
+
+fn out(cmd: &str, args: &[&str]) -> Option<String> {
+    let (ok, s) = run_all(cmd, args, Duration::from_secs(4));
+    ok.then_some(s)
+}
+
+// ------------------------------------------------------------------ Wi-Fi
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Network {
+    pub ssid: String,
+    /// 0–100.
+    pub signal: u8,
+    pub secure: bool,
+    pub active: bool,
+    /// Saved before: connects without asking for the password.
+    pub known: bool,
+}
+
+/// Split one line of `nmcli -t` output (':' separates, '\:' is a colon).
+pub fn nm_fields(line: &str) -> Vec<String> {
+    let mut v = vec![String::new()];
+    let mut esc = false;
+    for c in line.chars() {
+        match (esc, c) {
+            (true, c) => {
+                v.last_mut().unwrap().push(c);
+                esc = false;
+            }
+            (false, '\\') => esc = true,
+            (false, ':') => v.push(String::new()),
+            (false, c) => v.last_mut().unwrap().push(c),
+        }
+    }
+    v
+}
+
+/// Networks in reach, strongest first, one line per name.
+pub fn parse_networks(list: &str, saved: &[String]) -> Vec<Network> {
+    let mut v: Vec<Network> = Vec::new();
+    for l in list.lines() {
+        let f = nm_fields(l);
+        if f.len() < 4 || f[1].trim().is_empty() {
+            continue;
+        }
+        let n = Network {
+            active: f[0].trim() == "*",
+            ssid: f[1].clone(),
+            signal: f[2].trim().parse().unwrap_or(0),
+            secure: !f[3].trim().is_empty() && f[3].trim() != "--",
+            known: saved.iter().any(|s| s == &f[1]),
+        };
+        match v.iter_mut().find(|x| x.ssid == n.ssid) {
+            Some(x) => {
+                x.active |= n.active;
+                x.signal = x.signal.max(n.signal);
+            }
+            None => v.push(n),
+        }
+    }
+    v.sort_by(|a, b| b.active.cmp(&a.active).then(b.signal.cmp(&a.signal)));
+    v
+}
+
+/// Saved Wi-Fi connections (their names, usually the network names).
+fn saved_wifi() -> Vec<String> {
+    out("nmcli", &["-t", "-f", "NAME,TYPE", "connection", "show"])
+        .unwrap_or_default()
+        .lines()
+        .map(nm_fields)
+        .filter(|f| f.len() >= 2 && f[1].contains("wireless"))
+        .map(|f| f[0].clone())
+        .collect()
+}
+
+/// Networks around; `rescan` asks the card to look again (a few seconds).
+pub fn networks(rescan: bool) -> Vec<Network> {
+    let saved = saved_wifi();
+    let list = run_all(
+        "nmcli",
+        &["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", if rescan { "yes" } else { "auto" }],
+        Duration::from_secs(if rescan { 15 } else { 6 }),
+    );
+    if !list.0 {
+        return vec![];
+    }
+    parse_networks(&list.1, &saved)
+}
+
+/// Connect, with a password for a new secured network. Err: why not, in
+/// words a person understands.
+pub fn connect(ssid: &str, password: Option<&str>) -> Result<(), String> {
+    let saved = saved_wifi();
+    let (ok, text) = if password.is_none() && saved.iter().any(|s| s == ssid) {
+        run_all("nmcli", &["connection", "up", "id", ssid], Duration::from_secs(45))
+    } else {
+        let mut args = vec!["device", "wifi", "connect", ssid];
+        if let Some(p) = password.filter(|p| !p.is_empty()) {
+            args.extend(["password", p]);
+        }
+        run_all("nmcli", &args, Duration::from_secs(45))
+    };
+    if ok {
+        return Ok(());
+    }
+    let low = text.to_lowercase();
+    Err(if low.contains("secrets were required") || low.contains("password") || low.contains("802-11-wireless-security") {
+        "Wrong password".into()
+    } else if low.contains("no network with ssid") {
+        "This network is out of reach".into()
+    } else if low.contains("not installed") {
+        "NetworkManager (nmcli) is not installed".into()
+    } else if low.contains("timeout") || text.is_empty() {
+        "No answer from the network".into()
+    } else {
+        text.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("Could not connect").trim().trim_start_matches("Error: ").to_string()
+    })
+}
+
+/// A wrong password must not stay saved: the next try would reuse it.
+pub fn forget_failed(ssid: &str) {
+    let _ = run_all("nmcli", &["connection", "delete", "id", ssid], Duration::from_secs(5));
+}
+
+pub fn disconnect(ssid: &str) {
+    let _ = run_all("nmcli", &["connection", "down", "id", ssid], Duration::from_secs(10));
+}
+
+pub fn forget(ssid: &str) {
+    let _ = run_all("nmcli", &["connection", "delete", "id", ssid], Duration::from_secs(10));
+}
+
+// -------------------------------------------------------------- Bluetooth
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Device {
+    pub mac: String,
+    pub name: String,
+    pub paired: bool,
+    pub connected: bool,
+}
+
+/// `Device AA:BB:CC:DD:EE:FF Name` lines as (mac, name).
+pub fn parse_devices(s: &str) -> Vec<(String, String)> {
+    s.lines()
+        .filter_map(|l| {
+            let rest = l.trim().strip_prefix("Device ")?;
+            let (mac, name) = rest.split_once(' ').unwrap_or((rest, rest));
+            (mac.len() == 17).then(|| (mac.to_string(), name.trim().to_string()))
+        })
+        .collect()
+}
+
+/// Is the BlueZ service running? (Many distributions leave it off.)
+pub fn service_running() -> bool {
+    run_all("systemctl", &["is-active", "--quiet", "bluetooth.service"], Duration::from_secs(3)).0
+}
+
+/// Start the service (asks for the password) and unblock the radio.
+pub fn start_service() -> Result<(), String> {
+    let (ok, text) = run_all("pkexec", &["systemctl", "enable", "--now", "bluetooth.service"], Duration::from_secs(120));
+    let _ = run_all("rfkill", &["unblock", "bluetooth"], Duration::from_secs(3));
+    if ok {
+        let _ = run_all("bluetoothctl", &["power", "on"], Duration::from_secs(5));
+        Ok(())
+    } else if text.contains("not installed") {
+        Err("pkexec is not installed".into())
+    } else {
+        Err("Bluetooth could not be started".into())
+    }
+}
+
+fn list(filter: Option<&str>) -> Vec<(String, String)> {
+    let args: Vec<&str> = match filter {
+        Some(f) => vec!["devices", f],
+        None => vec!["devices"],
+    };
+    parse_devices(&out("bluetoothctl", &args).unwrap_or_default())
+}
+
+/// Known and nearby devices: paired ones first.
+pub fn devices() -> Vec<Device> {
+    let paired = list(Some("Paired"));
+    let connected = list(Some("Connected"));
+    let mut v: Vec<Device> = list(None)
+        .into_iter()
+        // Unnamed devices show their address as name: not useful.
+        .filter(|(mac, name)| name.replace('-', ":") != *mac)
+        .map(|(mac, name)| Device { paired: paired.iter().any(|p| p.0 == mac), connected: connected.iter().any(|c| c.0 == mac), mac, name })
+        .collect();
+    v.sort_by(|a, b| b.connected.cmp(&a.connected).then(b.paired.cmp(&a.paired)).then(a.name.cmp(&b.name)));
+    v
+}
+
+/// Look for devices for `secs` seconds (blocking), then list them.
+pub fn scan(secs: u64) -> Vec<Device> {
+    let _ = run_all("bluetoothctl", &["--timeout", &secs.to_string(), "scan", "on"], Duration::from_secs(secs + 5));
+    devices()
+}
+
+/// One step of connecting, for the connect window.
+pub fn pair(mac: &str) -> Result<(), String> {
+    let (ok, text) = run_all("bluetoothctl", &["--timeout", "30", "pair", mac], Duration::from_secs(35));
+    if ok || text.contains("Pairing successful") || text.contains("AlreadyExists") {
+        let _ = run_all("bluetoothctl", &["trust", mac], Duration::from_secs(5));
+        Ok(())
+    } else if text.contains("not available") {
+        Err("The device is not in reach: put it in pairing mode".into())
+    } else if text.contains("AuthenticationFailed") || text.contains("AuthenticationCanceled") {
+        Err("The device refused the pairing".into())
+    } else {
+        Err("Pairing failed: is the device in pairing mode?".into())
+    }
+}
+
+pub fn connect_device(mac: &str) -> Result<(), String> {
+    let (ok, text) = run_all("bluetoothctl", &["--timeout", "20", "connect", mac], Duration::from_secs(25));
+    if ok || text.contains("Connection successful") {
+        Ok(())
+    } else {
+        Err("Could not connect: is the device on and near?".into())
+    }
+}
+
+pub fn disconnect_device(mac: &str) {
+    let _ = run_all("bluetoothctl", &["disconnect", mac], Duration::from_secs(10));
+}
+
+pub fn forget_device(mac: &str) {
+    let _ = run_all("bluetoothctl", &["remove", mac], Duration::from_secs(10));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nmcli_lines_are_read() {
+        assert_eq!(nm_fields(r"*:My\:Box:80:WPA2"), vec!["*", "My:Box", "80", "WPA2"]);
+        let list = "*:Home:70:WPA2\n:Cafe:40:\n:Home:90:WPA2\n::20:WPA2\n:Neighbour:55:WPA1 WPA2\n";
+        let n = parse_networks(list, &["Cafe".into()]);
+        assert_eq!(n.len(), 3);
+        assert_eq!(n[0], Network { ssid: "Home".into(), signal: 90, secure: true, active: true, known: false });
+        assert_eq!(n[1].ssid, "Neighbour");
+        assert!(!n[2].secure && n[2].known);
+    }
+
+    #[test]
+    fn bluetoothctl_lines_are_read() {
+        let d = parse_devices("Device 11:22:33:44:55:66 WH-1000XM4\nDevice AA:BB:CC:DD:EE:FF AA-BB-CC-DD-EE-FF\n[CHG] Controller x\n");
+        assert_eq!(d[0], ("11:22:33:44:55:66".into(), "WH-1000XM4".into()));
+        assert_eq!(d.len(), 2);
+    }
+}

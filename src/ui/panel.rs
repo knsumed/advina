@@ -30,6 +30,8 @@ struct Panel {
 #[derive(Debug, Clone)]
 enum Msg {
     Tick,
+    State(State),
+    Ignore,
     Wifi,
     Bt,
     Night,
@@ -47,25 +49,25 @@ enum Msg {
 }
 
 impl Panel {
-    fn new() -> Self {
+    fn new() -> (Self, Task<Msg>) {
         let cfg = Config::load();
-        let mut s = Panel {
+        let s = Panel {
             p: Palette::from_config(&cfg),
+            night: cfg.night_light,
             cfg,
             wifi: None,
             ssid: None,
             bt: None,
-            night: false,
             volume: None,
             brightness: None,
             profile: None,
             clips: vec![],
             confirm_lock: false,
-            notes: vec![],
+            notes: crate::notify::history(),
             hold: std::collections::HashMap::new(),
         };
-        s.refresh();
-        s
+        // Show at once; the system state fills in as the tools answer.
+        (s, read_state())
     }
 
     /// Keep what the user just chose on screen for a few seconds: radios,
@@ -79,32 +81,81 @@ impl Panel {
         self.hold.get(what).is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(6))
     }
 
-    fn refresh(&mut self) {
+    /// Take what the tools answered, except what the user just changed.
+    fn apply(&mut self, st: State) {
         if self.fresh("wifi") {
-            self.wifi = sys::wifi_on();
+            self.wifi = st.wifi;
         }
-        self.ssid = sys::wifi_ssid();
+        self.ssid = st.ssid;
         if self.fresh("bt") {
-            self.bt = sys::bluetooth_on();
+            self.bt = st.bt;
         }
-        self.night = sys::night_on();
+        self.night = st.night;
         if self.fresh("volume") {
-            self.volume = sys::volume();
+            self.volume = st.volume;
         }
         if self.fresh("brightness") {
-            self.brightness = sys::brightness();
+            self.brightness = st.brightness;
         }
         if self.fresh("profile") {
-            self.profile = sys::power_profile();
+            self.profile = st.profile;
         }
-        self.clips = sys::clipboard(4);
-        self.notes = crate::notify::history();
+        self.clips = st.clips;
+        self.notes = st.notes;
     }
+}
+
+/// What the system tools say, read all at once off the UI thread.
+#[derive(Debug, Clone)]
+pub struct State {
+    wifi: Option<bool>,
+    ssid: Option<String>,
+    bt: Option<bool>,
+    night: bool,
+    volume: Option<(u8, bool)>,
+    brightness: Option<u8>,
+    profile: Option<String>,
+    clips: Vec<(String, String)>,
+    notes: Vec<crate::notify::Note>,
+}
+
+fn read_state() -> Task<Msg> {
+    let (tx, rx) = iced::futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        // Every tool in parallel: the slowest one sets the pace, not the sum.
+        let st = std::thread::scope(|sc| {
+            let wifi = sc.spawn(sys::wifi_on);
+            let ssid = sc.spawn(sys::wifi_ssid);
+            let bt = sc.spawn(sys::bluetooth_on);
+            let volume = sc.spawn(sys::volume);
+            let brightness = sc.spawn(sys::brightness);
+            let profile = sc.spawn(sys::power_profile);
+            let clips = sc.spawn(|| sys::clipboard(4));
+            State {
+                night: sys::night_on(),
+                notes: crate::notify::history(),
+                wifi: wifi.join().ok().flatten(),
+                ssid: ssid.join().ok().flatten(),
+                bt: bt.join().ok().flatten(),
+                volume: volume.join().ok().flatten(),
+                brightness: brightness.join().ok().flatten(),
+                profile: profile.join().ok().flatten(),
+                clips: clips.join().unwrap_or_default(),
+            }
+        });
+        let _ = tx.send(st);
+    });
+    Task::perform(async move { rx.await.ok() }, |st| match st {
+        Some(st) => Msg::State(st),
+        None => Msg::Ignore,
+    })
 }
 
 fn update(s: &mut Panel, m: Msg) -> Task<Msg> {
     match m {
-        Msg::Tick => s.refresh(),
+        Msg::Tick => return read_state(),
+        Msg::State(st) => s.apply(st),
+        Msg::Ignore => {}
         Msg::Wifi => {
             let on = !s.wifi.unwrap_or(false);
             sys::set_wifi(on);

@@ -1245,7 +1245,7 @@ fn menu<'a>(s: &Files, m: &Menu) -> Element<'a, Msg> {
     // Keep it inside the window.
     let x = m.at.x.min(s.width - w - 8.0).max(4.0);
     let y = m.at.y.min(s.height - h - 8.0).max(4.0);
-    pin(opaque(container(col).width(w).padding(6).style(super::panel_style(p, 16.0)))).x(x).y(y).into()
+    pin(opaque(container(col).width(w).padding(6).style(super::dialog_style(p, 16.0)))).x(x).y(y).into()
 }
 
 fn dialog<'a>(s: &'a Files, d: &'a Dialog) -> Element<'a, Msg> {
@@ -1280,7 +1280,7 @@ fn dialog<'a>(s: &'a Files, d: &'a Dialog) -> Element<'a, Msg> {
         ]
         .spacing(8),
     );
-    let card = container(col).width(380).padding(22).style(super::panel_style(p, 22.0));
+    let card = container(col).width(380).padding(22).style(super::dialog_style(p, 22.0));
     opaque(
         mouse_area(container(card).center(Length::Fill).style(move |_| container::Style {
             background: Some(Background::Color(Color { a: 0.45, ..Color::BLACK })),

@@ -256,7 +256,7 @@ fn view(s: &Welcome) -> Element<'_, Msg> {
     .padding(32)
     .width(760)
     .height(540)
-    .style(super::panel_style(p, 34.0));
+    .style(super::dialog_style(p, 34.0));
 
     let dim = container(Space::new().width(Length::Fill).height(Length::Fill)).style(super::card(Color { a: 0.35, ..Color::BLACK }, 0.0));
     stack![dim, container(card).center(Length::Fill)].into()

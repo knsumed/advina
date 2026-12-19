@@ -22,6 +22,7 @@ mod files;
 mod widgetdata;
 mod flatpak;
 mod greetd;
+mod net;
 mod notify;
 mod pam;
 mod sys;
@@ -33,8 +34,21 @@ fn usage() {
     eprintln!("usage: advina <bar|panel|search|music|power|wallpapers|menu|settings|store|files|widgets|welcome|lock|greeter>");
 }
 
+/// What opens on a click draws on the CPU: starting the GPU renderer
+/// (wgpu probes every Vulkan/GL driver) costs one to three seconds, the CPU
+/// one a few milliseconds. The bar and the widgets stay open and animate,
+/// so they keep the GPU. ICED_BACKEND (wgpu or tiny-skia) overrides this.
+fn pick_renderer(cmd: &str) {
+    if std::env::var_os("ICED_BACKEND").is_some() {
+        return;
+    }
+    let gpu = matches!(cmd, "bar" | "widgets" | "lock" | "greeter");
+    std::env::set_var("ICED_BACKEND", if gpu { "wgpu" } else { "tiny-skia" });
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "bar".into());
+    pick_renderer(&cmd);
     let popup = matches!(cmd.as_str(), "panel" | "search" | "music" | "power" | "wallpapers" | "menu");
     if popup {
         // Pressing the same button again closes the popup.
@@ -71,6 +85,10 @@ fn main() {
                 sys::open_popup("wallpapers");
             }
             Ok(())
+        }
+        "connect-wifi" | "connect-bt" => {
+            let args: Vec<String> = std::env::args().skip(1).collect();
+            ui::connect::run(&args)
         }
         "menu" => {
             let arg = |n: usize| std::env::args().nth(n).and_then(|v| v.parse::<f32>().ok()).unwrap_or(40.0);

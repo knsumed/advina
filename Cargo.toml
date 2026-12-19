@@ -34,3 +34,5 @@ strip = true
 # iced_term with see-through backgrounds (#RRGGBBAA) for the advina terminal.
 [patch.crates-io]
 iced_term = { path = "vendor/iced_term" }
+iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
+softbuffer = { path = "vendor/softbuffer" }

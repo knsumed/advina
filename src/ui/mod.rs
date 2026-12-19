@@ -2,6 +2,7 @@
 //! widget styles.
 
 pub mod bar;
+pub mod connect;
 pub mod files;
 pub mod greeter;
 pub mod lock;
@@ -181,12 +182,41 @@ pub fn card(bg: Color, radius: f32) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
+/// Popups (quick panel, music, power, menu…) follow the bar's
+/// transparency setting, never below 25 % so the text stays readable.
+/// Read again at most every 2 s, so the notifications (always running)
+/// follow the slider too.
+pub fn popup_alpha() -> f32 {
+    use std::time::{Duration, Instant};
+    static ALPHA: std::sync::Mutex<Option<(Instant, f32)>> = std::sync::Mutex::new(None);
+    let mut a = ALPHA.lock().unwrap_or_else(|e| e.into_inner());
+    match *a {
+        Some((at, v)) if at.elapsed() < Duration::from_secs(2) => v,
+        _ => {
+            let v = (crate::theme::Config::load().panel_opacity.min(100) as f32 / 100.0).max(0.25);
+            *a = Some((Instant::now(), v));
+            v
+        }
+    }
+}
+
+/// Menus and dialogs drawn over a window's content: nearly opaque.
+pub fn dialog_style(p: Palette, radius: f32) -> impl Fn(&Theme) -> container::Style {
+    styled_panel(p, radius, 0.96, true)
+}
+
 pub fn panel_style(p: Palette, radius: f32) -> impl Fn(&Theme) -> container::Style {
+    // No shadow: a popup fills its surface, so the shadow could only darken
+    // the rounded corners into a square.
+    styled_panel(p, radius, popup_alpha(), false)
+}
+
+fn styled_panel(p: Palette, radius: f32, alpha: f32, shadow: bool) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
-        background: Some(Background::Color(p.panel_alpha(0.96))),
+        background: Some(Background::Color(p.panel_alpha(alpha))),
         text_color: Some(p.text),
         border: Border { radius: radius.into(), ..Border::default() },
-        shadow: Shadow { color: Color { a: 0.4, ..Color::BLACK }, offset: iced::Vector::new(0.0, 12.0), blur_radius: 30.0 },
+        shadow: if shadow { Shadow { color: Color { a: 0.4, ..Color::BLACK }, offset: iced::Vector::new(0.0, 12.0), blur_radius: 30.0 } } else { Shadow::default() },
         ..container::Style::default()
     }
 }

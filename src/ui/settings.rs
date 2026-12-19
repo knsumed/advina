@@ -82,7 +82,16 @@ struct Settings {
     night: bool,
     wifi: Option<bool>,
     ssid: Option<String>,
-    networks: Vec<String>,
+    networks: Vec<crate::net::Network>,
+    devices: Vec<crate::net::Device>,
+    /// The BlueZ service is running (many systems leave it off).
+    bt_service: bool,
+    wifi_scanning: bool,
+    bt_scanning: bool,
+    /// What went wrong starting Bluetooth.
+    bt_note: Option<String>,
+    /// Switches just flipped: the system takes a moment to follow.
+    held: std::collections::HashMap<&'static str, std::time::Instant>,
     bt: Option<bool>,
     profile: Option<String>,
     battery: Option<u8>,
@@ -186,8 +195,23 @@ enum Msg {
     Brightness(u8),
     Night(bool),
     Wifi(bool),
-    Connect(String),
+    Connect(crate::net::Network),
+    Disconnect(String),
+    Forget(String),
+    Rescan,
+    Networks(Vec<crate::net::Network>),
+    Refresh,
     Bt(bool),
+    BtStart,
+    BtStarted(Result<(), String>),
+    BtScan,
+    Devices(Vec<crate::net::Device>),
+    BtConnect(crate::net::Device),
+    BtDisconnect(String),
+    BtForget(String),
+    Loaded(Box<Loaded>),
+    Sys(Box<SysState>),
+    Ignore,
     Profile(&'static str),
     Welcome,
     /// Move a bar item up (-1) or down (+1) within its side.
@@ -289,9 +313,11 @@ fn about() -> Vec<(&'static str, String)> {
 }
 
 impl Settings {
-    fn new() -> Self {
+    fn new() -> (Self, Task<Msg>) {
         let cfg = Config::load();
-        let thumbs = wallpaper_thumbs();
+        // Pictures and fonts take a while: the window opens first.
+        let thumbs = Vec::new();
+        let fonts = vec![cfg.font.clone()];
         let mut s = Settings {
             section: Section::Appearance,
             p: Palette::from_config(&cfg),
@@ -300,13 +326,19 @@ impl Settings {
             speed: cfg.pointer_speed,
             cfg,
             thumbs,
-            fonts: installed_fonts(),
+            fonts,
             volume: None,
             brightness: None,
             night: false,
             wifi: None,
             ssid: None,
             networks: Vec::new(),
+            devices: Vec::new(),
+            bt_service: true,
+            wifi_scanning: false,
+            bt_scanning: false,
+            bt_note: None,
+            held: std::collections::HashMap::new(),
             bt: None,
             profile: None,
             battery: None,
@@ -325,20 +357,33 @@ impl Settings {
             ticks: 0,
         };
         s.place = s.cfg.weather_place.clone();
-        s.refresh();
-        s
+        let load = bg(|| Loaded { thumbs: wallpaper_thumbs(), fonts: installed_fonts() }, |l| Msg::Loaded(Box::new(l)));
+        (s, Task::batch([load, read_sys()]))
     }
 
-    fn refresh(&mut self) {
-        self.volume = sys::volume();
-        self.brightness = sys::brightness();
-        self.night = sys::night_on();
-        self.wifi = sys::wifi_on();
-        self.ssid = sys::wifi_ssid();
-        self.bt = sys::bluetooth_on();
-        self.profile = sys::power_profile();
-        self.battery = sys::battery();
-        self.sinks = sys::sinks();
+    fn hold(&mut self, what: &'static str) {
+        self.held.insert(what, std::time::Instant::now());
+    }
+
+    fn fresh(&self, what: &str) -> bool {
+        self.held.get(what).is_none_or(|t| t.elapsed() > Duration::from_secs(6))
+    }
+
+    fn apply(&mut self, st: SysState) {
+        self.volume = st.volume;
+        self.brightness = st.brightness;
+        self.night = st.night;
+        if self.fresh("wifi") {
+            self.wifi = st.wifi;
+        }
+        self.ssid = st.ssid;
+        if self.fresh("bt") {
+            self.bt = st.bt;
+        }
+        self.bt_service = st.bt_service;
+        self.profile = st.profile;
+        self.battery = st.battery;
+        self.sinks = st.sinks;
     }
 
     fn save_bar(&mut self, start: Vec<&str>, end: Vec<&str>) {
@@ -353,6 +398,77 @@ impl Settings {
     }
 }
 
+/// Run blocking work on a thread; `done` turns its result into a message.
+fn bg<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done: impl Fn(T) -> Msg + Send + 'static) -> Task<Msg> {
+    let (tx, rx) = iced::futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(work());
+    });
+    Task::perform(async move { rx.await.ok() }, move |r| match r {
+        Some(v) => done(v),
+        None => Msg::Ignore,
+    })
+}
+
+#[derive(Debug, Clone)]
+pub struct Loaded {
+    thumbs: Vec<(String, String, image::Handle)>,
+    fonts: Vec<String>,
+}
+
+/// The system state the pages show, read off the UI thread, all tools at once.
+#[derive(Debug, Clone)]
+pub struct SysState {
+    volume: Option<(u8, bool)>,
+    brightness: Option<u8>,
+    night: bool,
+    wifi: Option<bool>,
+    ssid: Option<String>,
+    bt: Option<bool>,
+    bt_service: bool,
+    profile: Option<String>,
+    battery: Option<u8>,
+    sinks: Vec<(u32, String, bool)>,
+}
+
+fn read_sys() -> Task<Msg> {
+    bg(
+        || {
+            std::thread::scope(|sc| {
+                let volume = sc.spawn(sys::volume);
+                let brightness = sc.spawn(sys::brightness);
+                let wifi = sc.spawn(sys::wifi_on);
+                let ssid = sc.spawn(sys::wifi_ssid);
+                let bt_service = sc.spawn(crate::net::service_running);
+                let bt = sc.spawn(sys::bluetooth_on);
+                let profile = sc.spawn(sys::power_profile);
+                let sinks = sc.spawn(sys::sinks);
+                SysState {
+                    night: sys::night_on(),
+                    battery: sys::battery(),
+                    volume: volume.join().ok().flatten(),
+                    brightness: brightness.join().ok().flatten(),
+                    wifi: wifi.join().ok().flatten(),
+                    ssid: ssid.join().ok().flatten(),
+                    bt_service: bt_service.join().unwrap_or(false),
+                    bt: bt.join().ok().flatten(),
+                    profile: profile.join().ok().flatten(),
+                    sinks: sinks.join().unwrap_or_default(),
+                }
+            })
+        },
+        |st| Msg::Sys(Box::new(st)),
+    )
+}
+
+fn read_networks(rescan: bool) -> Task<Msg> {
+    bg(move || crate::net::networks(rescan), Msg::Networks)
+}
+
+fn read_devices() -> Task<Msg> {
+    bg(crate::net::devices, Msg::Devices)
+}
+
 fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
     match m {
         Msg::Section(sec) => {
@@ -361,8 +477,8 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
                 s.screen = super::widgets::screen().unwrap_or((1920, 1080));
             }
             s.facts.read(sec);
-            if sec == Section::Connections && s.wifi == Some(true) {
-                s.networks = sys::wifi_networks();
+            if sec == Section::Connections {
+                return Task::batch([read_networks(false), read_devices()]);
             }
         }
         Msg::Set(key, v) => s.set(key, v),
@@ -553,15 +669,74 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
         Msg::Wifi(on) => {
             sys::set_wifi(on);
             s.wifi = Some(on);
+            s.hold("wifi");
             if !on {
                 s.networks.clear();
+            } else {
+                s.wifi_scanning = true;
+                return bg(
+                    || {
+                        std::thread::sleep(Duration::from_secs(3));
+                        crate::net::networks(true)
+                    },
+                    Msg::Networks,
+                );
             }
         }
-        Msg::Connect(ssid) => sys::connect_wifi(&ssid),
+        Msg::Rescan => {
+            s.wifi_scanning = true;
+            return read_networks(true);
+        }
+        Msg::Networks(n) => {
+            s.wifi_scanning = false;
+            s.networks = n;
+        }
+        Msg::Connect(n) => {
+            // A small window asks for the password and shows how it goes.
+            let how = if n.known { "known" } else if n.secure { "secure" } else { "open" };
+            sys::spawn(&sys::self_exe(), &["connect-wifi", &n.ssid, how]);
+        }
+        Msg::Disconnect(ssid) => return bg(move || crate::net::disconnect(&ssid), |_| Msg::Refresh),
+        Msg::Forget(ssid) => return bg(move || crate::net::forget(&ssid), |_| Msg::Refresh),
+        Msg::Refresh => return Task::batch([read_sys(), read_networks(false), read_devices()]),
         Msg::Bt(on) => {
             sys::set_bluetooth(on);
             s.bt = Some(on);
+            s.hold("bt");
         }
+        Msg::BtStart => {
+            s.bt_note = Some("Starting Bluetooth…".into());
+            return bg(crate::net::start_service, Msg::BtStarted);
+        }
+        Msg::BtStarted(r) => {
+            s.bt_note = r.err();
+            return Task::batch([read_sys(), read_devices()]);
+        }
+        Msg::BtScan => {
+            s.bt_scanning = true;
+            return bg(|| crate::net::scan(10), Msg::Devices);
+        }
+        Msg::Devices(d) => {
+            s.bt_scanning = false;
+            s.devices = d;
+        }
+        Msg::BtConnect(d) => {
+            let mut args = vec!["connect-bt", d.mac.as_str(), d.name.as_str()];
+            if d.paired {
+                args.push("paired");
+            }
+            sys::spawn(&sys::self_exe(), &args);
+        }
+        Msg::BtDisconnect(mac) => return bg(move || crate::net::disconnect_device(&mac), |_| Msg::Refresh),
+        Msg::BtForget(mac) => return bg(move || crate::net::forget_device(&mac), |_| Msg::Refresh),
+        Msg::Loaded(l) => {
+            s.thumbs = l.thumbs;
+            if !l.fonts.is_empty() {
+                s.fonts = l.fonts;
+            }
+        }
+        Msg::Sys(st) => s.apply(*st),
+        Msg::Ignore => {}
         Msg::Profile(p) => {
             sys::set_power_profile(p);
             s.profile = Some(p.into());
@@ -613,11 +788,21 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
                 s.facts.read(s.section);
             }
             s.screens.update(super::screens::DMsg::Tick);
-            s.refresh();
             // Changes made elsewhere (the picker, the file) show up here too.
             let cfg = Config::load();
             s.p = Palette::from_config(&cfg);
             s.cfg = cfg;
+            let mut tasks = vec![read_sys()];
+            // Connections follow what the connect windows did.
+            if s.section == Section::Connections && s.ticks % 2 == 0 {
+                if !s.wifi_scanning && s.wifi == Some(true) {
+                    tasks.push(read_networks(false));
+                }
+                if !s.bt_scanning && s.bt == Some(true) {
+                    tasks.push(read_devices());
+                }
+            }
+            return Task::batch(tasks);
         }
     }
     Task::none()
@@ -964,19 +1149,110 @@ fn sound(s: &Settings) -> Element<'_, Msg> {
 
 fn connections(s: &Settings) -> Element<'_, Msg> {
     let p = s.p;
+    let btn = |label: &'static str, strong: bool, msg: Msg| -> Element<'_, Msg> { small_button(p, label, strong, Some(msg)) };
+    let pair = |a: Element<'static, Msg>, b: Element<'static, Msg>| -> Element<'static, Msg> { row![a, b].spacing(6).align_y(Alignment::Center).into() };
+    // ▂▄▆█ in the accent, the rest dim.
+    let bars = |signal: u8| -> Element<'static, Msg> {
+        let n = match signal {
+            0..=24 => 1,
+            25..=49 => 2,
+            50..=74 => 3,
+            _ => 4,
+        };
+        row((0..4).map(|i| {
+            container(Space::new())
+                .width(4)
+                .height(4.0 + 3.0 * i as f32)
+                .style(super::card(if i < n { p.accent } else { p.s3 }, 2.0))
+                .into()
+        }))
+        .spacing(2)
+        .align_y(Alignment::End)
+        .into()
+    };
+
+    // ---- Wi-Fi
     let mut wifi = vec![match s.wifi {
-        Some(on) => line(p, "Wi-Fi", s.ssid.clone().or_else(|| Some(if on { "Not connected".into() } else { "Off".into() })), switch(p, on, Msg::Wifi)),
+        Some(on) => line(p, "Wi-Fi", s.ssid.clone().map(|n| format!("Connected to {n}")).or_else(|| Some(if on { "Not connected".into() } else { "Off".into() })), switch(p, on, Msg::Wifi)),
         None => line(p, "Wi-Fi", Some("NetworkManager is not running".into()), Space::new().into()),
     }];
-    for net in s.networks.iter().filter(|n| Some(*n) != s.ssid.as_ref()).take(8) {
-        let connect = button(text("Connect").size(13)).padding([6, 12]).style(pill(p, false, p.s2, 14.0)).on_press(Msg::Connect(net.clone()));
-        wifi.push(line(p, net, None, connect.into()));
+    if s.wifi == Some(true) {
+        for n in s.networks.iter().take(12) {
+            let mut hint = vec![];
+            if n.active {
+                hint.push("Connected".to_string());
+            } else if n.known {
+                hint.push("Saved".to_string());
+            }
+            hint.push(if n.secure { "Secured".into() } else { "Open".into() });
+            let label = row![bars(n.signal), text(n.ssid.as_str()).size(15).color(p.text)].spacing(10).align_y(Alignment::Center);
+            let control: Element<Msg> = if n.active {
+                pair(btn("Disconnect", false, Msg::Disconnect(n.ssid.clone())), btn("Forget", false, Msg::Forget(n.ssid.clone())))
+            } else if n.known {
+                pair(btn("Connect", true, Msg::Connect(n.clone())), btn("Forget", false, Msg::Forget(n.ssid.clone())))
+            } else {
+                btn("Connect", true, Msg::Connect(n.clone()))
+            };
+            wifi.push(
+                row![column![label, text(hint.join(" · ")).size(12).color(p.muted)].spacing(3).width(Length::Fill), control]
+                    .align_y(Alignment::Center)
+                    .padding([4, 0])
+                    .into(),
+            );
+        }
+        let status = if s.wifi_scanning {
+            "Looking for networks…".to_string()
+        } else if s.networks.is_empty() {
+            "No network found".to_string()
+        } else {
+            format!("{} networks", s.networks.len())
+        };
+        wifi.push(line(p, "Networks around", Some(status), small_button(p, "Refresh", false, (!s.wifi_scanning).then_some(Msg::Rescan))));
     }
-    let bt = vec![match s.bt {
-        Some(on) => line(p, "Bluetooth", None, switch(p, on, Msg::Bt)),
-        None => line(p, "Bluetooth", Some("No Bluetooth adapter".into()), Space::new().into()),
-    }];
-    column![title(p, "Connections"), group(p, "Wireless", wifi), group(p, "Devices", bt)].spacing(22).into()
+
+    // ---- Bluetooth
+    let mut bt = vec![];
+    if !s.bt_service {
+        bt.push(line(
+            p,
+            "Bluetooth",
+            Some(s.bt_note.clone().unwrap_or_else(|| "The Bluetooth service is stopped".into())),
+            small_button(p, "Turn on", true, Some(Msg::BtStart)),
+        ));
+    } else {
+        bt.push(match s.bt {
+            Some(on) => line(p, "Bluetooth", s.bt_note.clone().or_else(|| Some(if on { "On".into() } else { "Off".into() })), switch(p, on, Msg::Bt)),
+            None => line(p, "Bluetooth", Some("No Bluetooth adapter".into()), Space::new().into()),
+        });
+    }
+    let mut nearby = vec![];
+    if s.bt_service && s.bt == Some(true) {
+        let mut mine = vec![];
+        for d in &s.devices {
+            let hint = if d.connected { "Connected" } else if d.paired { "Paired" } else { "Nearby" };
+            let control: Element<Msg> = if d.connected {
+                pair(btn("Disconnect", false, Msg::BtDisconnect(d.mac.clone())), btn("Forget", false, Msg::BtForget(d.mac.clone())))
+            } else if d.paired {
+                pair(btn("Connect", true, Msg::BtConnect(d.clone())), btn("Forget", false, Msg::BtForget(d.mac.clone())))
+            } else {
+                btn("Connect", true, Msg::BtConnect(d.clone()))
+            };
+            let r = line(p, d.name.as_str(), Some(hint.into()), control);
+            if d.paired || d.connected {
+                mine.push(r);
+            } else {
+                nearby.push(r);
+            }
+        }
+        bt.extend(mine);
+        let status = if s.bt_scanning { "Searching, put your device in pairing mode…".to_string() } else { "Headphones, mice, phones…".to_string() };
+        nearby.push(line(p, "Add a device", Some(status), small_button(p, if s.bt_scanning { "Searching…" } else { "Search" }, false, (!s.bt_scanning).then_some(Msg::BtScan))));
+    }
+    let mut page = column![title(p, "Connections"), group(p, "Wi-Fi", wifi), group(p, "Bluetooth", bt)].spacing(22);
+    if !nearby.is_empty() {
+        page = page.push(group(p, "Nearby devices", nearby));
+    }
+    page.into()
 }
 
 fn keyboard(s: &Settings) -> Element<'_, Msg> {
