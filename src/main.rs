@@ -65,6 +65,7 @@ fn main() {
         "bar" => ui::bar::run(),
         "autostart" => {
             misc::run_startup_apps();
+            net::restore();
             return;
         }
         "notifications" => {

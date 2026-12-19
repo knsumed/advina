@@ -219,8 +219,9 @@ pub fn bluetooth_on() -> Option<bool> {
     Some(out.lines().any(|l| l.trim() == "Powered: yes"))
 }
 
+/// Switch Bluetooth and remember it for the next login (in the background).
 pub fn set_bluetooth(on: bool) {
-    spawn("bluetoothctl", &["power", if on { "on" } else { "off" }]);
+    std::thread::spawn(move || crate::net::set_power(on));
 }
 
 // ---------- night mode (drawn by advina-compositor)

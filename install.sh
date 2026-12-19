@@ -44,9 +44,9 @@ detect_distro() {
 
 # What it takes to build advina, then what the desktop uses at run time
 # (those are tried one by one, a missing one only gives a warning).
-RUNTIME_ARCH="gnome-keyring pipewire wireplumber brightnessctl networkmanager bluez bluez-utils playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-cursors xdg-desktop-portal-gtk xdg-desktop-portal-wlr xorg-xwayland libnotify flatpak pciutils"
-RUNTIME_FEDORA="gnome-keyring pipewire wireplumber brightnessctl NetworkManager bluez playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-cursor-theme xdg-desktop-portal-gtk xdg-desktop-portal-wlr xorg-x11-server-Xwayland libnotify flatpak pciutils"
-RUNTIME_DEBIAN="gnome-keyring libpam-gnome-keyring pipewire wireplumber brightnessctl network-manager bluez playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-icon-theme dbus-user-session xdg-desktop-portal-gtk xdg-desktop-portal-wlr xwayland libnotify-bin flatpak pciutils"
+RUNTIME_ARCH="gnome-keyring pipewire pipewire-audio pipewire-pulse wireplumber brightnessctl networkmanager bluez bluez-utils playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-cursors xdg-desktop-portal-gtk xdg-desktop-portal-wlr xorg-xwayland libnotify flatpak pciutils"
+RUNTIME_FEDORA="gnome-keyring pipewire pipewire-pulseaudio wireplumber brightnessctl NetworkManager bluez playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-cursor-theme xdg-desktop-portal-gtk xdg-desktop-portal-wlr xorg-x11-server-Xwayland libnotify flatpak pciutils"
+RUNTIME_DEBIAN="gnome-keyring libpam-gnome-keyring pipewire pipewire-pulse libspa-0.2-bluetooth wireplumber brightnessctl network-manager bluez playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-icon-theme dbus-user-session xdg-desktop-portal-gtk xdg-desktop-portal-wlr xwayland libnotify-bin flatpak pciutils"
 
 install_packages() {
     case "$1" in
@@ -193,6 +193,17 @@ enable_services() {
         step "Turning on the Bluetooth service"
         $SUDO systemctl enable --now bluetooth.service || warn "could not start Bluetooth"
         command -v rfkill >/dev/null && { rfkill unblock bluetooth 2>/dev/null || true; }
+    fi
+    # Radio on at boot, and quicker to reach for devices that reconnect.
+    conf=/etc/bluetooth/main.conf
+    bt_fix() { sed -e 's/^#* *AutoEnable *=.*/AutoEnable=true/' -e 's/^#* *FastConnectable *=.*/FastConnectable=true/' "$conf"; }
+    if [ -f "$conf" ] && { ! bt_fix | cmp -s - "$conf" || ! grep -q '^AutoEnable=true' "$conf"; }; then
+        step "Bluetooth: on at boot, fast reconnect"
+        [ -f "$conf.before-advina" ] || $SUDO cp "$conf" "$conf.before-advina"
+        $SUDO sed -i -e 's/^#* *AutoEnable *=.*/AutoEnable=true/' -e 's/^#* *FastConnectable *=.*/FastConnectable=true/' "$conf" || true
+        grep -q '^AutoEnable=true' "$conf" ||
+            $SUDO sh -c "printf '\n[Policy]\nAutoEnable=true\n' >>'$conf'" || true
+        systemctl is-active --quiet bluetooth.service 2>/dev/null && { $SUDO systemctl restart bluetooth.service || true; }
     fi
     if has_unit power-profiles-daemon.service && ! systemctl is-enabled --quiet power-profiles-daemon.service 2>/dev/null &&
         ! systemctl is-active --quiet tlp.service 2>/dev/null && ! systemctl is-active --quiet tuned.service 2>/dev/null; then

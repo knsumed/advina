@@ -295,33 +295,176 @@ pub fn pair(mac: &str) -> Result<(), String> {
 pub fn connect_device(mac: &str) -> Result<(), String> {
     ready(mac);
     let mut last = String::new();
-    for _ in 0..2 {
+    for attempt in 0..3 {
         let (ok, text) = run_all("bluetoothctl", &["--timeout", "20", "connect", mac], Duration::from_secs(25));
-        if ok || text.contains("Connection successful") {
+        if ok || text.contains("Connection successful") || connected(mac) {
+            let _ = run_all("bluetoothctl", &["trust", mac], Duration::from_secs(5));
+            remember(mac, true);
             return Ok(());
         }
         last = text;
-        std::thread::sleep(Duration::from_millis(800));
+        if last.contains("profile-unavailable") || last.contains("No default controller") || last.contains("NotReady") {
+            break;
+        }
+        // Out of sight for BlueZ (sleeping or low-energy devices): look for
+        // it a moment, then try again.
+        if attempt < 2 {
+            let _ = run_all("bluetoothctl", &["--timeout", "5", "scan", "on"], Duration::from_secs(9));
+        }
     }
     crate::sys::log_line(&format!("bluetooth connect {mac}: {}", last.trim()));
-    if last.contains("No default controller") || last.contains("NotReady") {
+    connect_error(&last)
+}
+
+fn connect_error(text: &str) -> Result<(), String> {
+    if text.contains("No default controller") || text.contains("NotReady") {
         Err("Bluetooth is off".into())
+    } else if text.contains("profile-unavailable") {
+        Err("No Bluetooth audio support: run advina-update".into())
+    } else if text.contains("not available") || text.contains("DoesNotExist") {
+        Err("The device is not in reach: turn it on and bring it closer".into())
     } else {
         Err("Could not connect: is the device on and near?".into())
     }
 }
 
+fn connected(mac: &str) -> bool {
+    out("bluetoothctl", &["info", mac]).map(|i| i.lines().any(|l| l.trim() == "Connected: yes")).unwrap_or(false)
+}
+
+// ---------- remembered state (Bluetooth on or off, devices to reconnect)
+
+fn state_file() -> std::path::PathBuf {
+    std::env::var_os("XDG_STATE_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| crate::files::home().join(".local/state"))
+        .join("advina/bluetooth")
+}
+
+/// `off` on a line of its own turns Bluetooth off at login; other lines
+/// are devices to connect again.
+#[derive(Debug, Default, PartialEq)]
+pub struct BtState {
+    pub off: bool,
+    pub devices: Vec<String>,
+}
+
+pub fn parse_state(s: &str) -> BtState {
+    let mut st = BtState::default();
+    for l in s.lines().map(str::trim) {
+        if l == "off" {
+            st.off = true;
+        } else if l.len() == 17 && !st.devices.iter().any(|d| d == l) {
+            st.devices.push(l.to_string());
+        }
+    }
+    st
+}
+
+fn write_state(st: &BtState) {
+    let mut text = String::new();
+    if st.off {
+        text.push_str("off\n");
+    }
+    for d in &st.devices {
+        text.push_str(d);
+        text.push('\n');
+    }
+    let path = state_file();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(path, text);
+}
+
+pub fn load_state() -> BtState {
+    parse_state(&std::fs::read_to_string(state_file()).unwrap_or_default())
+}
+
+/// Remember (or forget) a device to connect again at login.
+fn remember(mac: &str, keep: bool) {
+    let mut st = load_state();
+    st.devices.retain(|d| d != mac);
+    if keep {
+        st.devices.push(mac.to_string());
+    }
+    write_state(&st);
+}
+
+/// Bluetooth switched on or off by the user: kept for the next login.
+pub fn set_power(on: bool) {
+    let mut st = load_state();
+    st.off = !on;
+    write_state(&st);
+    if on {
+        let _ = run_all("rfkill", &["unblock", "bluetooth"], Duration::from_secs(3));
+    }
+    let _ = run_all("bluetoothctl", &["power", if on { "on" } else { "off" }], Duration::from_secs(8));
+}
+
+/// At login: put Bluetooth back the way the user left it (on unless they
+/// turned it off), waiting for the service and the radio after a boot, then
+/// connect again to the devices last used.
+pub fn restore() {
+    let st = load_state();
+    if st.off {
+        let _ = run_all("bluetoothctl", &["power", "off"], Duration::from_secs(8));
+        return;
+    }
+    let start = Instant::now();
+    let mut on = false;
+    while start.elapsed() < Duration::from_secs(30) {
+        let _ = run_all("rfkill", &["unblock", "bluetooth"], Duration::from_secs(3));
+        let (_, show) = run_all("bluetoothctl", &["show"], Duration::from_secs(5));
+        if show.lines().any(|l| l.trim() == "Powered: yes") {
+            on = true;
+            break;
+        }
+        if show.contains("Controller") {
+            let _ = run_all("bluetoothctl", &["power", "on"], Duration::from_secs(8));
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    if !on {
+        crate::sys::log_line("bluetooth: no radio came up at login");
+        return;
+    }
+    let paired = list(Some("Paired"));
+    for mac in st.devices.iter().filter(|m| paired.iter().any(|p| &p.0 == *m)) {
+        if connected(mac) {
+            continue;
+        }
+        for _ in 0..2 {
+            let (ok, text) = run_all("bluetoothctl", &["--timeout", "12", "connect", mac], Duration::from_secs(16));
+            if ok || text.contains("Connection successful") || connected(mac) {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(3));
+        }
+    }
+}
+
 pub fn disconnect_device(mac: &str) {
+    remember(mac, false);
     let _ = run_all("bluetoothctl", &["disconnect", mac], Duration::from_secs(10));
 }
 
 pub fn forget_device(mac: &str) {
+    remember(mac, false);
     let _ = run_all("bluetoothctl", &["remove", mac], Duration::from_secs(10));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bluetooth_state_is_read() {
+        let st = parse_state("off\nAA:BB:CC:DD:EE:FF\nAA:BB:CC:DD:EE:FF\njunk\n");
+        assert!(st.off);
+        assert_eq!(st.devices, vec!["AA:BB:CC:DD:EE:FF"]);
+        assert_eq!(parse_state(""), BtState::default());
+    }
 
     #[test]
     fn nmcli_lines_are_read() {
