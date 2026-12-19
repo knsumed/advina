@@ -163,8 +163,9 @@ where
     let mut animating = false;
     for w in wm.space.elements().rev().filter(|_| show_windows) {
         let Some(loc) = wm.space.element_location(w) else { continue };
-        let (alpha, zoom) = if wm.theme.animations { deco::window_anim(w) } else { (1.0, 1.0) };
-        animating |= alpha < 1.0 || deco::is_closing(w);
+        let (alpha, zoom, dy) = if wm.theme.animations { deco::window_anim(w) } else { (1.0, 1.0, 0) };
+        animating |= alpha < 1.0 || deco::is_hiding(w);
+        let loc = loc + Point::from((0, dy));
         if alpha <= 0.001 {
             continue;
         }

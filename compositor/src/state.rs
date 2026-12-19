@@ -272,7 +272,7 @@ impl Wm {
         }
         // Windows from the top: a title bar or resize edge hides what is below,
         // widgets and wallpaper included.
-        for window in self.space.elements().rev() {
+        for window in self.space.elements().rev().filter(|w| !crate::deco::is_hiding(w)) {
             let Some(loc) = self.space.element_location(window) else { continue };
             if crate::deco::decorated_hit(window, pos - loc.to_f64()).is_some() {
                 return None;

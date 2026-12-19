@@ -184,7 +184,12 @@ impl Wm {
         }
         if let Some(i) = self.minimized.iter().position(|(m, _, _)| *m == w) {
             let (w, loc, _) = self.minimized.remove(i);
+            if self.theme.animations {
+                crate::deco::start_restoring(&w);
+            }
             self.space.map_element(w, loc, true);
+        } else if crate::deco::is_minimizing(&w) {
+            crate::deco::start_restoring(&w);
         }
         self.show_desktop.clear();
         self.focus_window(Some(w));

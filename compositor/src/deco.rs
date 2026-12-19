@@ -512,11 +512,51 @@ pub fn start_closing(window: &Window) -> bool {
     true
 }
 
-/// Opacity and size (1.0 = normal) of a window right now. Opening: fades in
-/// while growing from 95 %. Closing: fades out while shrinking to 95 %, then
-/// stays hidden until the app is gone (or shows again after a second if
-/// the app decided not to close, e.g. to ask about unsaved work).
-pub fn window_anim(window: &Window) -> (f32, f64) {
+/// Set when a window is minimized (true) or brought back (false).
+#[derive(Default)]
+pub struct MinimizeAnim(pub std::cell::Cell<Option<(std::time::Instant, bool)>>);
+
+pub const MINIMIZE_ANIM: f32 = 0.2;
+/// How far (logical px) a minimized window drops while it goes away.
+const MINIMIZE_DROP: f32 = 48.0;
+
+pub fn start_minimizing(window: &Window) -> bool {
+    let m = window.user_data().get_or_insert(MinimizeAnim::default);
+    if m.0.get().is_some_and(|(at, away)| away && at.elapsed().as_secs_f32() < 1.0) {
+        return false;
+    }
+    m.0.set(Some((std::time::Instant::now(), true)));
+    true
+}
+
+pub fn start_restoring(window: &Window) {
+    window.user_data().get_or_insert(MinimizeAnim::default).0.set(Some((std::time::Instant::now(), false)));
+}
+
+/// Forget the minimize animation (the window is now really put away).
+pub fn end_minimizing(window: &Window) {
+    if let Some(m) = window.user_data().get::<MinimizeAnim>() {
+        m.0.set(None);
+    }
+}
+
+/// True while a minimized window is still on screen, fading out.
+pub fn is_minimizing(window: &Window) -> bool {
+    window.user_data().get::<MinimizeAnim>().and_then(|m| m.0.get()).is_some_and(|(at, away)| away && at.elapsed().as_secs_f32() < 1.0)
+}
+
+/// Going away (closing or minimizing): not focusable or clickable.
+pub fn is_hiding(window: &Window) -> bool {
+    is_closing(window) || is_minimizing(window)
+}
+
+/// Opacity, size (1.0 = normal) and vertical offset of a window right now.
+/// Opening: fades in while growing from 95 %. Closing: fades out while
+/// shrinking to 95 %, then stays hidden until the app is gone (or shows
+/// again after a second if the app decided not to close, e.g. to ask about
+/// unsaved work). Minimizing: fades out, shrinks to 90 % and drops a little;
+/// bringing it back does the opposite.
+pub fn window_anim(window: &Window) -> (f32, f64, i32) {
     let ud = window.user_data();
     if let Some(c) = ud.get::<ClosingAt>() {
         if let Some(at) = c.0.get() {
@@ -524,15 +564,30 @@ pub fn window_anim(window: &Window) -> (f32, f64) {
             if s < 1.2 {
                 let t = (s / CLOSE_ANIM).clamp(0.0, 1.0);
                 let e = t * t;
-                return (1.0 - e, 1.0 - 0.05 * e as f64);
+                return (1.0 - e, 1.0 - 0.05 * e as f64, 0);
             }
             c.0.set(None);
+        }
+    }
+    if let Some(m) = ud.get::<MinimizeAnim>() {
+        if let Some((at, away)) = m.0.get() {
+            let s = at.elapsed().as_secs_f32();
+            let t = (s / MINIMIZE_ANIM).clamp(0.0, 1.0);
+            if away && s < 1.0 {
+                let e = t * t * (3.0 - 2.0 * t);
+                return (1.0 - e, 1.0 - 0.1 * e as f64, (MINIMIZE_DROP * e) as i32);
+            }
+            if !away && t < 1.0 {
+                let e = 1.0 - (1.0 - t).powi(3);
+                return (e, 0.9 + 0.1 * e as f64, (MINIMIZE_DROP * (1.0 - e)) as i32);
+            }
+            m.0.set(None);
         }
     }
     let at = ud.get_or_insert(|| OpenedAt(std::time::Instant::now())).0;
     let t = (at.elapsed().as_secs_f32() / OPEN_ANIM).clamp(0.0, 1.0);
     let e = 1.0 - (1.0 - t).powi(3);
-    (e, 0.95 + 0.05 * e as f64)
+    (e, 0.95 + 0.05 * e as f64, 0)
 }
 
 /// True while the window is (or is about to be) hidden by a close.

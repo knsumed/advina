@@ -308,7 +308,7 @@ impl Wm {
 
     /// The window on top of the stack, if any.
     pub fn top_window(&self) -> Option<Window> {
-        self.space.elements().last().cloned()
+        self.space.elements().filter(|w| !crate::deco::is_hiding(w)).last().cloned()
     }
 
     pub fn switch_workspace(&mut self, n: usize) {
@@ -348,11 +348,37 @@ impl Wm {
 
     pub fn minimize_focused(&mut self) {
         let Some(w) = self.focused_window() else { return };
-        let loc = self.space.element_location(&w).unwrap_or_default();
-        self.space.unmap_elem(&w);
-        self.minimized.push((w, loc, self.workspace));
+        self.minimize_window(w);
         let top = self.top_window();
         self.focus_window(top);
+    }
+
+    /// Put a window away, after a short fade-out when animations are on.
+    pub fn minimize_window(&mut self, w: Window) {
+        let ws = self.workspace;
+        if !self.theme.animations {
+            let loc = self.space.element_location(&w).unwrap_or_default();
+            self.space.unmap_elem(&w);
+            self.minimized.push((w, loc, ws));
+            return;
+        }
+        if !crate::deco::start_minimizing(&w) {
+            return;
+        }
+        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        let delay = std::time::Duration::from_secs_f32(crate::deco::MINIMIZE_ANIM);
+        let _ = self.loop_handle.insert_source(Timer::from_duration(delay), move |_, _, data| {
+            let wm = &mut data.state;
+            // Still on screen and not brought back meanwhile.
+            if crate::deco::is_minimizing(&w) {
+                if let Some(loc) = wm.space.element_location(&w) {
+                    wm.space.unmap_elem(&w);
+                    wm.minimized.push((w.clone(), loc, ws));
+                }
+                crate::deco::end_minimizing(&w);
+            }
+            TimeoutAction::Drop
+        });
     }
 
     pub fn toggle_fullscreen(&mut self) {
@@ -447,6 +473,9 @@ impl Wm {
             for w in std::mem::take(&mut self.show_desktop) {
                 if let Some(i) = self.minimized.iter().position(|(m, _, ws)| *m == w && *ws == self.workspace) {
                     let (w, loc, _) = self.minimized.remove(i);
+                    if self.theme.animations {
+                        crate::deco::start_restoring(&w);
+                    }
                     self.space.map_element(w, loc, true);
                 }
             }
@@ -455,9 +484,7 @@ impl Wm {
             return;
         }
         for w in &visible {
-            let loc = self.space.element_location(w).unwrap_or_default();
-            self.space.unmap_elem(w);
-            self.minimized.push((w.clone(), loc, self.workspace));
+            self.minimize_window(w.clone());
         }
         self.show_desktop = visible;
         self.focus_window(None);

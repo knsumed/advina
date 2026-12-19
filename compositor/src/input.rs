@@ -173,7 +173,7 @@ impl Wm {
             // A click on a layer that wants the keyboard (search, panel) focuses it.
             if let Some(surface) = self.layer_wanting_focus_at(pos) {
                 keyboard.set_focus(self, Some(surface.into()), serial);
-            } else if let Some((window, loc)) = self.space.element_under(pos).map(|(w, l)| (w.clone(), l)) {
+            } else if let Some((window, loc)) = self.space.element_under(pos).filter(|(w, _)| !crate::deco::is_hiding(w)).map(|(w, l)| (w.clone(), l)) {
                 self.focus_window(Some(window.clone()));
                 // Super + drag moves, Super + right drag resizes.
                 if keyboard.modifier_state().logo {
@@ -267,7 +267,7 @@ impl Wm {
         if self.surface_under(pos).is_some() {
             return None;
         }
-        for w in self.space.elements().rev() {
+        for w in self.space.elements().rev().filter(|w| !crate::deco::is_hiding(w)) {
             let loc = self.space.element_location(w)?;
             if let Some(hit) = crate::deco::decorated_hit(w, pos - loc.to_f64()) {
                 return Some((w.clone(), loc, hit));
