@@ -113,6 +113,7 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
     }
     // Alt+Super+C: start or stop recording the screen.
     if mods.alt && !mods.ctrl && (raw == keysyms::KEY_c || raw == keysyms::KEY_C) {
+        tracing::info!("Alt+Super+C: screen recording");
         return Some(Action::Spawn(vec!["advina".into(), "record".into()]));
     }
     // Super + digit (using the key position, so it works on AZERTY too).

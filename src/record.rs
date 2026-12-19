@@ -117,6 +117,7 @@ fn start() {
             let mut child = child;
             let status = child.wait();
             // Ended without being stopped (an error, or the session closed).
+            crate::sys::log_line(&format!("record: wf-recorder ended ({status:?})"));
             if pid_file().exists() && running().is_none() {
                 let _ = std::fs::remove_file(pid_file());
                 if !status.is_ok_and(|s| s.success()) {
@@ -125,6 +126,7 @@ fn start() {
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            crate::sys::log_line("record: wf-recorder is not installed");
             notify("Screen recorder missing", "Install wf-recorder, or run advina-update.");
         }
         Err(e) => notify("Could not record the screen", &e.to_string()),
@@ -134,8 +136,14 @@ fn start() {
 /// Start, or stop and save.
 pub fn toggle() {
     match running() {
-        Some(pid) => stop(pid),
-        None => start(),
+        Some(pid) => {
+            crate::sys::log_line("record: stop");
+            stop(pid)
+        }
+        None => {
+            crate::sys::log_line("record: start");
+            start()
+        }
     }
 }
 

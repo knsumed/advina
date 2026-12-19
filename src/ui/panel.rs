@@ -37,6 +37,7 @@ enum Msg {
     Bt,
     Night,
     Game,
+    Record,
     Mute,
     Volume(u8),
     Brightness(u8),
@@ -187,6 +188,11 @@ fn update(s: &mut Panel, m: Msg) -> Task<Msg> {
             Config::set("game_mode", s.game);
             s.hold("game");
         }
+        Msg::Record => {
+            // Close first, so the panel is not in the video.
+            sys::spawn(&sys::self_exe(), &["record"]);
+            sys::quit("panel");
+        }
         Msg::Mute => {
             sys::toggle_mute();
             if let Some(v) = &mut s.volume {
@@ -308,6 +314,10 @@ fn view(s: &Panel) -> Element<'_, Msg> {
         tile(p, super::icon::BT, "Bluetooth", onoff(s.bt), s.bt == Some(true), Msg::Bt),
         tile(p, super::icon::MOON, "Night", onoff(Some(s.night)), s.night, Msg::Night),
         tile(p, super::icon::GAME, "Game", onoff(Some(s.game)), s.game, Msg::Game),
+        {
+            let rec = crate::record::recording_since().is_some();
+            tile(p, super::icon::RECORD, "Record", if rec { "Stop".into() } else { "Screen".into() }, rec, Msg::Record)
+        },
         tile(p, super::icon::SOUND, "Sound", if muted { "Muted".into() } else { "On".into() }, !muted && s.volume.is_some(), Msg::Mute),
     ]
     .spacing(8);
