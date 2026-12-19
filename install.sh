@@ -142,6 +142,7 @@ main() {
 
     step "Icons (Mignon pastel)"
     install_icons
+    install_cursors
 
     # The Store installs apps for this user: it needs Flathub for this user.
     if command -v flatpak >/dev/null; then
@@ -177,6 +178,32 @@ main() {
     echo "Tap Super: search   Super+Q: close   Super+1..4: workspaces   Alt+Tab: switch"
     echo "If something goes wrong: Ctrl+Alt+F3 for a text console, log in, run"
     echo "advina-report and send the file ~/advina-report.txt it writes."
+}
+
+# The Fossa cursors (pling.com/p/1377483, based on Breeze), for this user,
+# chosen once as the cursor (a later choice in Settings stays). Never fatal.
+install_cursors() {
+    local dest="${XDG_DATA_HOME:-$HOME/.local/share}/icons" tmp url
+    if [ ! -f "$dest/FossaCursors/index.theme" ]; then
+        tmp="$(mktemp -d)"
+        url="$(curl -fsSL "https://api.pling.com/ocs/v1/content/data/1377483?format=json" |
+            sed -n 's/.*"downloadlink1":"\([^"]*\)".*/\1/p' | sed 's|\\/|/|g')"
+        # Only take an archive whose files all sit in FossaCursors/.
+        if [ -n "$url" ] && curl -fsSL -o "$tmp/fossa.tar.gz" "$url" &&
+            ! tar -tzf "$tmp/fossa.tar.gz" | grep -qvE '^FossaCursors/[^.][^/]*(/[^/]+)*/?$|^FossaCursors/$' &&
+            tar -xzf "$tmp/fossa.tar.gz" -C "$tmp" && [ -f "$tmp/FossaCursors/index.theme" ]; then
+            mkdir -p "$dest"
+            rm -rf "$dest/FossaCursors"
+            mv "$tmp/FossaCursors" "$dest/"
+        else
+            warn "could not download the Fossa cursors"
+        fi
+        rm -rf "$tmp"
+    fi
+    if [ -f "$dest/FossaCursors/index.theme" ] && [ ! -e "$CONFIG_DIR/advina/cursor-default" ]; then
+        "$PREFIX/bin/advina" set-cursor FossaCursors 2>/dev/null &&
+            touch "$CONFIG_DIR/advina/cursor-default" || warn "could not choose the Fossa cursors"
+    fi
 }
 
 # The Mignon pastel icon theme (github.com/igorfmoraes/Mignon-icon-theme),

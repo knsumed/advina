@@ -213,6 +213,14 @@ fn main() {
             }
             Ok(())
         }
+        "set-cursor" => {
+            // Used by the installer: choose a cursor theme and apply it.
+            let Some(name) = std::env::args().nth(2) else { return };
+            theme::Config::set("cursor_theme", name.as_str());
+            let cfg = theme::Config::load();
+            misc::apply_look(&cfg.icon_theme, &cfg.cursor_theme, cfg.cursor_size);
+            return;
+        }
         "settings-file" => {
             theme::Config::open_in_editor();
             Ok(())
