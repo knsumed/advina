@@ -292,28 +292,196 @@ pub fn current_line(lines: &[(f32, String)], pos: f32) -> Option<usize> {
     i.checked_sub(1)
 }
 
-/// Synced lyrics from LRCLIB (blocking). Plain lyrics come back with every
-/// line at time 0 and are shown as they are.
-pub fn fetch_lyrics(title: &str, artist: &str, length: f32) -> Option<Vec<(f32, String)>> {
-    let pick = |v: &serde_json::Value| -> Option<Vec<(f32, String)>> {
-        if let Some(s) = v.get("syncedLyrics").and_then(|s| s.as_str()).filter(|s| !s.is_empty()) {
-            return Some(parse_lrc(s));
-        }
-        let plain = v.get("plainLyrics").and_then(|s| s.as_str()).filter(|s| !s.is_empty())?;
-        Some(plain.lines().map(|l| (0.0, l.to_string())).collect())
-    };
-    let mut url = format!("https://lrclib.net/api/get?track_name={}&artist_name={}", url_encode(title), url_encode(artist));
-    if length > 0.0 {
-        url.push_str(&format!("&duration={}", length.round() as u32));
+/// What LRCLIB answers for a URL: Err if it could not be reached (try again
+/// later), Ok(None) if it has nothing.
+fn ask_lrclib(url: &str) -> Result<Option<serde_json::Value>, ()> {
+    let out = Command::new("curl")
+        .args(["-sSL", "--max-time", "12", "-A", "advina-desktop (https://github.com/knsumed/advina)", "-w", "\n%{http_code}", url])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|_| ())?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let (body, code) = text.rsplit_once('\n').ok_or(())?;
+    match code.trim() {
+        "200" => Ok(serde_json::from_str(body).ok()),
+        "404" | "400" => Ok(None),
+        _ => Err(()),
     }
-    if let Some(v) = fetch(&url).and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok()) {
-        if let Some(l) = pick(&v) {
+}
+
+/// Words in brackets that are not part of a song's name.
+const NOISE: [&str; 23] = [
+    "official", "video", "audio", "lyric", "lyrics", "paroles", "clip", "visualizer", "visualiser", "remaster", "hd", "4k", "hq", "mv", "m/v",
+    "explicit", "music video", "color coded", "prod", "officiel", "version", "edit", "live",
+];
+
+fn has_noise(low: &str) -> bool {
+    NOISE.iter().any(|w| if w.contains(' ') { low.contains(w) } else { low.split(|c: char| !c.is_alphanumeric() && c != '/').any(|t| t.starts_with(w)) })
+}
+
+/// A title without "(Official Video)", "[Lyrics]", "ft. …" and the like.
+pub fn clean_title(title: &str) -> String {
+    let mut out = String::new();
+    let mut rest = title;
+    // Drop bracketed parts that are noise (or a featuring).
+    while let Some(i) = rest.find(['(', '[', '{', '【']) {
+        out.push_str(&rest[..i]);
+        let close = match rest[i..].chars().next() {
+            Some('(') => ')',
+            Some('[') => ']',
+            Some('{') => '}',
+            _ => '】',
+        };
+        let inner_start = i + rest[i..].chars().next().map(char::len_utf8).unwrap_or(1);
+        match rest[inner_start..].find(close) {
+            Some(j) => {
+                let inner = &rest[inner_start..inner_start + j];
+                let low = inner.to_lowercase();
+                let noise = low.starts_with("feat") || low.starts_with("ft") || low.starts_with("with ") || has_noise(&low);
+                if !noise {
+                    out.push_str(&rest[i..inner_start + j + close.len_utf8()]);
+                }
+                rest = &rest[inner_start + j + close.len_utf8()..];
+            }
+            None => {
+                out.push_str(&rest[i..]);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    // "Song | Official Video": drop parts that are only noise.
+    let parts: Vec<&str> = out.split(" | ").collect();
+    if parts.len() > 1 {
+        out = parts.into_iter().filter(|p| !has_noise(&p.to_lowercase())).collect::<Vec<_>>().join(" | ");
+    }
+    // "Song ft. Someone", "Song feat. Someone".
+    let low = out.to_lowercase();
+    for cut in [" feat. ", " feat ", " ft. ", " ft ", " featuring "] {
+        if let Some(i) = low.find(cut) {
+            out.truncate(i);
+            break;
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ").trim_matches(|c: char| c == '-' || c == '|' || c.is_whitespace()).to_string()
+}
+
+/// The main artist: the first of several, without "VEVO" or " - Topic".
+pub fn main_artist(artist: &str) -> String {
+    let mut a = artist.trim().to_string();
+    for suffix in [" - Topic", "VEVO", " Official", " official"] {
+        if let Some(x) = a.strip_suffix(suffix) {
+            a = x.trim().to_string();
+        }
+    }
+    let low = a.to_lowercase();
+    let mut cut = a.len();
+    for sep in [", ", " & ", " x ", " feat. ", " feat ", " ft. ", " ft ", "; ", " / ", " and "] {
+        if let Some(i) = low.find(sep) {
+            cut = cut.min(i);
+        }
+    }
+    a[..cut].trim().to_string()
+}
+
+/// (title, artist) pairs to look for, best guess first.
+pub fn lyric_guesses(title: &str, artist: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut add = |t: String, a: String| {
+        if !t.is_empty() && !out.iter().any(|(t2, a2)| t2.eq_ignore_ascii_case(&t) && a2.eq_ignore_ascii_case(&a)) {
+            out.push((t, a));
+        }
+    };
+    let clean = clean_title(title);
+    let artist_main = main_artist(artist);
+    // Videos are often called "Artist - Song", with the channel as artist.
+    if let Some((left, right)) = clean.split_once(" - ").or_else(|| clean.split_once(" – ")).or_else(|| clean.split_once(" | ")) {
+        let (left, right) = (left.trim(), clean_title(right));
+        let channel_like = artist_main.is_empty() || left.to_lowercase().contains(&artist_main.to_lowercase()) || artist_main.to_lowercase().contains(&left.to_lowercase());
+        if channel_like {
+            add(right.clone(), main_artist(left));
+        }
+        add(clean.clone(), artist_main.clone());
+        add(right, main_artist(left));
+    } else {
+        add(clean.clone(), artist_main.clone());
+    }
+    add(title.trim().to_string(), artist.trim().to_string());
+    out
+}
+
+fn pick_lyrics(v: &serde_json::Value) -> Option<Vec<(f32, String)>> {
+    if let Some(s) = v.get("syncedLyrics").and_then(|s| s.as_str()).filter(|s| !s.trim().is_empty()) {
+        let l = parse_lrc(s);
+        if !l.is_empty() {
             return Some(l);
         }
     }
-    let json = fetch(&format!("https://lrclib.net/api/search?q={}", url_encode(&format!("{artist} {title}"))))?;
-    let v: serde_json::Value = serde_json::from_str(&json).ok()?;
-    v.as_array()?.iter().find_map(pick)
+    let plain = v.get("plainLyrics").and_then(|s| s.as_str()).filter(|s| !s.trim().is_empty())?;
+    Some(plain.lines().map(|l| (0.0, l.to_string())).collect())
+}
+
+/// The best of LRCLIB's search results: synced first, then the closest length.
+fn best_result(results: &serde_json::Value, length: f32) -> Option<Vec<(f32, String)>> {
+    let list = results.as_array()?;
+    let score = |v: &serde_json::Value| {
+        let synced = v.get("syncedLyrics").and_then(|s| s.as_str()).is_some_and(|s| !s.trim().is_empty());
+        let has = synced || v.get("plainLyrics").and_then(|s| s.as_str()).is_some_and(|s| !s.trim().is_empty());
+        let d = v.get("duration").and_then(|d| d.as_f64()).unwrap_or(0.0) as f32;
+        let off = if length > 0.0 && d > 0.0 { (d - length).abs() } else { 30.0 };
+        // Wrong length by more than 20 s: probably another recording.
+        (has, synced && off < 20.0, -(off.min(600.0) as i32))
+    };
+    list.iter().filter(|v| score(v).0).max_by_key(|v| score(v)).and_then(pick_lyrics)
+}
+
+/// Lyrics for a song, synced when LRCLIB has them (blocking). Plain lyrics
+/// come back with every line at time 0. `Some(empty)`: none to be found;
+/// `None`: LRCLIB could not be reached, try again later.
+pub fn fetch_lyrics(title: &str, artist: &str, length: f32) -> Option<Vec<(f32, String)>> {
+    let guesses = lyric_guesses(title, artist);
+    let mut reached = false;
+    let mut found_plain: Option<Vec<(f32, String)>> = None;
+    let mut keep = |r: Result<Option<serde_json::Value>, ()>, best: &dyn Fn(&serde_json::Value) -> Option<Vec<(f32, String)>>| -> Option<Vec<(f32, String)>> {
+        let v = r.ok()?;
+        reached = true;
+        let l = best(&v?)?;
+        if l.iter().any(|(t, _)| *t > 0.0) {
+            return Some(l);
+        }
+        found_plain.get_or_insert(l);
+        None
+    };
+    for (t, a) in guesses.iter().take(3) {
+        // The exact song (LRCLIB allows a couple of seconds off).
+        if length > 0.0 && !a.is_empty() {
+            let url = format!("https://lrclib.net/api/get?track_name={}&artist_name={}&duration={}", url_encode(t), url_encode(a), length.round() as u32);
+            if let Some(l) = keep(ask_lrclib(&url), &pick_lyrics) {
+                return Some(l);
+            }
+        }
+        // Any recording of it.
+        let url = if a.is_empty() {
+            format!("https://lrclib.net/api/search?track_name={}", url_encode(t))
+        } else {
+            format!("https://lrclib.net/api/search?track_name={}&artist_name={}", url_encode(t), url_encode(a))
+        };
+        if let Some(l) = keep(ask_lrclib(&url), &|v| best_result(v, length)) {
+            return Some(l);
+        }
+    }
+    // Free words, as typed in a search box.
+    if let Some((t, a)) = guesses.first() {
+        let url = format!("https://lrclib.net/api/search?q={}", url_encode(&format!("{a} {t}").trim().to_string()));
+        if let Some(l) = keep(ask_lrclib(&url), &|v| best_result(v, length)) {
+            return Some(l);
+        }
+    }
+    if let Some(l) = found_plain {
+        return Some(l);
+    }
+    reached.then(Vec::new)
 }
 
 #[cfg(test)]
@@ -328,6 +496,23 @@ mod tests {
         assert_eq!(cpu_percent(a, b), 50);
         let mem = "MemTotal:       16000000 kB\nMemFree:  1 kB\nMemAvailable:   12000000 kB\n";
         assert_eq!(parse_mem(mem), Some(25));
+    }
+
+    #[test]
+    fn song_names_are_cleaned() {
+        assert_eq!(clean_title("Alors on danse (Official Video)"), "Alors on danse");
+        assert_eq!(clean_title("Blinding Lights [Lyrics] (feat. X)"), "Blinding Lights");
+        assert_eq!(clean_title("Song ft. Someone"), "Song");
+        assert_eq!(clean_title("Love Story (Taylor's Version)"), "Love Story");
+        assert_eq!(clean_title("Hello (Remastered 2011) | HD"), "Hello");
+        assert_eq!(clean_title("Ma chanson (Clip officiel)"), "Ma chanson");
+        assert_eq!(main_artist("StromaeVEVO"), "Stromae");
+        assert_eq!(main_artist("Daft Punk - Topic"), "Daft Punk");
+        assert_eq!(main_artist("Dua Lipa, DaBaby"), "Dua Lipa");
+        let g = lyric_guesses("Stromae - Alors on danse (Official Video)", "StromaeVEVO");
+        assert_eq!(g[0], ("Alors on danse".to_string(), "Stromae".to_string()));
+        let g = lyric_guesses("Bohemian Rhapsody", "Queen");
+        assert_eq!(g[0], ("Bohemian Rhapsody".to_string(), "Queen".to_string()));
     }
 
     #[test]
@@ -358,5 +543,26 @@ mod tests {
     #[test]
     fn urls_are_encoded() {
         assert_eq!(url_encode("Saint-Étienne & co"), "Saint-%C3%89tienne%20%26%20co");
+    }
+}
+
+#[cfg(test)]
+mod online {
+    /// Needs the network: cargo test lyrics_online -- --ignored
+    #[test]
+    #[ignore]
+    fn lyrics_online() {
+        for (t, a, len) in [
+            ("Stromae - Alors on danse (Official Video)", "StromaeVEVO", 208.0),
+            ("Bohemian Rhapsody - Remastered 2011", "Queen", 355.0),
+            ("Levitating (feat. DaBaby)", "Dua Lipa, DaBaby", 203.0),
+            ("Angèle - Balance ton quoi [Clip Officiel]", "Angèle", 190.0),
+            ("Get Lucky (Radio Edit) [feat. Pharrell Williams and Nile Rodgers]", "Daft Punk - Topic", 248.0),
+        ] {
+            let l = super::fetch_lyrics(t, a, len);
+            let synced = l.as_ref().is_some_and(|l| l.iter().any(|(t, _)| *t > 0.0));
+            println!("{t} / {a}: {:?} lines, synced {synced}", l.as_ref().map(|l| l.len()));
+            assert!(l.is_some_and(|l| !l.is_empty()), "{t}");
+        }
     }
 }

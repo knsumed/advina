@@ -316,7 +316,7 @@ impl App {
                 "t" => self.update(Msg::NewTab),
                 "w" => self.close(self.current),
                 "n" => {
-                    let _ = std::process::Command::new(std::env::current_exe().unwrap_or_else(|_| "advina".into())).arg("terminal").spawn();
+                    let _ = std::process::Command::new(crate::sys::self_exe()).arg("terminal").spawn();
                     Task::none()
                 }
                 "=" | "+" => {

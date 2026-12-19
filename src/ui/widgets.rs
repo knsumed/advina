@@ -165,6 +165,8 @@ struct Widgets {
     /// Lyrics of (title, artist); empty when there are none.
     lyrics: Option<((String, String), Vec<(f32, String)>)>,
     lyrics_busy: bool,
+    /// After LRCLIB could not be reached: not before then.
+    lyrics_retry: Option<Instant>,
     ticks: u64,
     /// Where the pointer last was inside each widget (for grabbing).
     inside: HashMap<Kind, Point>,
@@ -278,6 +280,7 @@ impl Widgets {
             weather_busy: false,
             lyrics: None,
             lyrics_busy: false,
+            lyrics_retry: None,
             ticks: 0,
             inside: HashMap::new(),
             drag: None,
@@ -378,6 +381,10 @@ impl Widgets {
         if key.0.is_empty() || self.lyrics_busy || self.lyrics.as_ref().is_some_and(|l| l.0 == key) {
             return Task::none();
         }
+        if self.lyrics_retry.is_some_and(|at| Instant::now() < at) {
+            return Task::none();
+        }
+        self.lyrics_retry = None;
         self.lyrics_busy = true;
         let length = t.length;
         let k = key.clone();
@@ -518,7 +525,11 @@ impl Widgets {
             }
             Msg::Lyrics(key, l) => {
                 self.lyrics_busy = false;
-                self.lyrics = Some((key, l.unwrap_or_default()));
+                match l {
+                    Some(l) => self.lyrics = Some((key, l)),
+                    // Not reached (offline): ask again in a while.
+                    None => self.lyrics_retry = Some(Instant::now() + Duration::from_secs(30)),
+                }
             }
             _ => {}
         }

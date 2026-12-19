@@ -277,16 +277,26 @@ fn runtime_dir() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
 }
 
+/// Is `pid` still the `advina <name>` that wrote the pid file? (A pid left
+/// behind may since have gone to another program, even another part of
+/// advina: never close or wait for that one.)
+fn instance_alive(pid: u32, name: &str) -> bool {
+    std::fs::read(format!("/proc/{pid}/cmdline")).map(|c| cmdline_is(&c, name)).unwrap_or(false)
+}
+
+fn cmdline_is(cmdline: &[u8], name: &str) -> bool {
+    let mut args = cmdline.split(|b| *b == 0).map(String::from_utf8_lossy);
+    let prog = args.next().unwrap_or_default();
+    prog.rsplit('/').next().is_some_and(|p| p.starts_with("advina")) && args.next().is_some_and(|a| a == name)
+}
+
 /// If a popup with this name is already open, close it and return `true`
 /// (so pressing the same button twice toggles it). Otherwise record our pid.
 pub fn toggle_instance(name: &str) -> bool {
     let pidfile = runtime_dir().join(format!("advina-{name}.pid"));
     if let Ok(s) = std::fs::read_to_string(&pidfile) {
         if let Ok(pid) = s.trim().parse::<u32>() {
-            let alive = std::fs::read_to_string(format!("/proc/{pid}/cmdline"))
-                .map(|c| c.contains("advina"))
-                .unwrap_or(false);
-            if alive && pid != std::process::id() {
+            if instance_alive(pid, name) && pid != std::process::id() {
                 spawn("kill", &[&pid.to_string()]);
                 let _ = std::fs::remove_file(&pidfile);
                 return true;
@@ -302,8 +312,7 @@ pub fn already_running(name: &str) -> bool {
     let pidfile = runtime_dir().join(format!("advina-{name}.pid"));
     if let Ok(s) = std::fs::read_to_string(&pidfile) {
         if let Ok(pid) = s.trim().parse::<u32>() {
-            let alive = std::fs::read_to_string(format!("/proc/{pid}/cmdline")).map(|c| c.contains("advina")).unwrap_or(false);
-            if alive && pid != std::process::id() {
+            if instance_alive(pid, name) && pid != std::process::id() {
                 return true;
             }
         }
@@ -321,7 +330,7 @@ pub fn close_popups_except(keep: &str) {
         let pidfile = runtime_dir().join(format!("advina-{name}.pid"));
         if let Ok(s) = std::fs::read_to_string(&pidfile) {
             if let Ok(pid) = s.trim().parse::<u32>() {
-                if pid != std::process::id() {
+                if pid != std::process::id() && instance_alive(pid, name) {
                     spawn("kill", &[&pid.to_string()]);
                 }
             }
@@ -342,9 +351,20 @@ pub fn quit(name: &str) -> ! {
 
 /// Path of the running `advina` binary, so popups start the same build.
 pub fn self_exe() -> String {
-    std::env::current_exe()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_else(|_| "advina".into())
+    exe_path(std::env::current_exe().ok().map(|p| p.to_string_lossy().to_string()))
+}
+
+/// The program to start the other parts with. After an update while the
+/// desktop runs, the running file has been replaced and Linux names it
+/// "… (deleted)": start the new file at the same place, or `advina` from PATH.
+fn exe_path(current: Option<String>) -> String {
+    let Some(p) = current else { return "advina".into() };
+    let p = p.strip_suffix(" (deleted)").map(str::to_string).unwrap_or(p);
+    if std::path::Path::new(&p).is_file() {
+        p
+    } else {
+        "advina".into()
+    }
 }
 
 /// Let the user choose a picture (Files in pick mode), copy it to their
@@ -394,6 +414,22 @@ pub fn clipboard_copy(line: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instance_is_matched_by_name() {
+        assert!(cmdline_is(b"/usr/bin/advina\0panel\0", "panel"));
+        assert!(cmdline_is(b"/usr/bin/advina (deleted)\0music\0", "music"));
+        assert!(!cmdline_is(b"/usr/bin/advina\0bar\0", "panel"));
+        assert!(!cmdline_is(b"/usr/bin/advina-compositor\0", "panel"));
+        assert!(!cmdline_is(b"/usr/bin/vim\0panel\0", "panel"));
+    }
+
+    #[test]
+    fn replaced_program_is_found_again() {
+        assert_eq!(exe_path(Some("/bin/sh (deleted)".into())), "/bin/sh");
+        assert_eq!(exe_path(Some("/no/such/advina (deleted)".into())), "advina");
+        assert_eq!(exe_path(None), "advina");
+    }
 
     #[test]
     fn cliphist_lines() {
