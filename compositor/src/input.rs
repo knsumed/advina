@@ -246,6 +246,9 @@ impl Wm {
         let geo = self.space.output_geometry(output)?;
         let map = layer_map_for_output(output);
         for layer in [Layer::Overlay, Layer::Top] {
+            if layer == Layer::Top && self.top_layer_hidden() {
+                continue;
+            }
             if let Some(l) = map.layer_under(layer, pos - geo.loc.to_f64()) {
                 if l.can_receive_keyboard_focus() {
                     return Some(l.wl_surface().clone());

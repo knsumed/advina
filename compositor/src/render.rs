@@ -154,7 +154,7 @@ where
         }
     };
 
-    let top_fullscreen = wm.space.elements().last().map(is_fullscreen).unwrap_or(false);
+    let top_fullscreen = wm.top_layer_hidden();
     push_layer(&mut out, renderer, Layer::Overlay);
     // X11 menus and tooltips, above every window.
     for x in wm.x11_overlays.iter().rev() {

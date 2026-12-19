@@ -264,6 +264,11 @@ impl Wm {
 
     /// What is under the pointer: overlay and top layers (bar, popups) first,
     /// then windows, then the bottom layers.
+    /// The top window is full screen: the top layer (the bar) is not drawn.
+    pub fn top_layer_hidden(&self) -> bool {
+        self.space.elements().last().map(crate::render::is_fullscreen).unwrap_or(false)
+    }
+
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         if self.locked {
             return self.lock_surface_under(pos);
@@ -278,7 +283,11 @@ impl Wm {
                     .map(|(s, p)| (s, (p + geo.loc + output_geo.loc).to_f64()))
             })
         };
-        if let Some(hit) = in_layer(Layer::Overlay).or_else(|| self.x11_overlay_under(pos)).or_else(|| in_layer(Layer::Top)) {
+        // Over a full-screen window the bar (top layer) is not drawn: it must
+        // not take clicks either, or a click in a game opens the quick panel.
+        let top_hidden = self.top_layer_hidden();
+        let top = || if top_hidden { None } else { in_layer(Layer::Top) };
+        if let Some(hit) = in_layer(Layer::Overlay).or_else(|| self.x11_overlay_under(pos)).or_else(top) {
             return Some(hit);
         }
         if self.modal() {
