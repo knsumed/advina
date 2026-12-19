@@ -133,6 +133,13 @@ impl DmabufHandler for Wm {
 }
 delegate_dmabuf!(Wm);
 
+impl smithay::wayland::drm_syncobj::DrmSyncobjHandler for Wm {
+    fn drm_syncobj_state(&mut self) -> Option<&mut smithay::wayland::drm_syncobj::DrmSyncobjState> {
+        self.syncobj.as_mut()
+    }
+}
+smithay::delegate_drm_syncobj!(Wm);
+
 // ---------- start
 
 pub fn init_udev(event_loop: &mut EventLoop<'static, CalloopData>, data: &mut CalloopData) -> Result<(), Box<dyn std::error::Error>> {
@@ -197,6 +204,23 @@ pub fn init_udev(event_loop: &mut EventLoop<'static, CalloopData>, data: &mut Ca
         let mut state = DmabufState::new();
         let global = state.create_global_with_default_feedback::<Wm>(&data.state.display_handle, &feedback);
         data.state.dmabuf = Some((state, global));
+    }
+
+    // Explicit sync (what NVIDIA's driver wants), when the main GPU and the
+    // kernel can do it (Linux 6.6 and up: zen, lts, cachyos…).
+    {
+        let udev = data.udev.as_ref().unwrap();
+        let card = udev.primary_gpu.node_with_type(NodeType::Primary).and_then(|n| n.ok()).unwrap_or(udev.primary_gpu);
+        let device = udev.devices.get(&card).or_else(|| udev.devices.values().find(|d| d.render_node == Some(udev.primary_gpu)));
+        if let Some(device) = device {
+            let fd = device.manager.device().device_fd().clone();
+            if std::env::var_os("ADVINA_NO_EXPLICIT_SYNC").is_none() && smithay::wayland::drm_syncobj::supports_syncobj_eventfd(&fd) {
+                info!("explicit sync on");
+                data.state.syncobj = Some(smithay::wayland::drm_syncobj::DrmSyncobjState::new::<Wm>(&data.state.display_handle, fd));
+            } else {
+                info!("explicit sync off (the GPU or kernel cannot do it)");
+            }
+        }
     }
 
     // Keyboards, mice, touchpads.

@@ -109,6 +109,8 @@ pub struct Wm {
     pub edge_cursor: Option<&'static str>,
     /// GPU buffer sharing (hardware mode only).
     pub dmabuf: Option<(smithay::wayland::dmabuf::DmabufState, smithay::wayland::dmabuf::DmabufGlobal)>,
+    /// Explicit sync for GPU buffers (NVIDIA), on hardware that has it.
+    pub syncobj: Option<smithay::wayland::drm_syncobj::DrmSyncobjState>,
 
     /// X11 apps: the window manager side of Xwayland, once it is ready.
     pub xwm: Option<smithay::xwayland::X11Wm>,
@@ -209,6 +211,7 @@ impl Wm {
             cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
             edge_cursor: None,
             dmabuf: None,
+            syncobj: None,
             xwm: None,
             xdisplay: None,
             xwayland_shell_state,
