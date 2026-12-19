@@ -37,6 +37,17 @@ fi
 if command -v systemctl >/dev/null 2>&1; then
     systemctl --user import-environment XDG_CURRENT_DESKTOP XDG_SESSION_TYPE 2>/dev/null
 fi
+# Apps keep their logins in the Secret Service (Discord, VS Code, browsers,
+# Steam): without one they forget them at every start. Use the one already
+# there or that the bus can start (KWallet, GNOME Keyring); otherwise start
+# GNOME Keyring (unlocked at login when the advina login screen is used).
+if [ -n "$DBUS_SESSION_BUS_ADDRESS" ] && command -v busctl >/dev/null 2>&1 && command -v gnome-keyring-daemon >/dev/null 2>&1; then
+    if ! busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus NameHasOwner s org.freedesktop.secrets 2>/dev/null | grep -q true &&
+        ! busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ListActivatableNames 2>/dev/null | grep -q '"org.freedesktop.secrets"'; then
+        echo "starting GNOME Keyring for the Secret Service"
+        gnome-keyring-daemon --start --components=secrets >/dev/null 2>&1 || true
+    fi
+fi
 if [ -z "$DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-run-session >/dev/null 2>&1; then
     exec dbus-run-session advina-compositor
 fi

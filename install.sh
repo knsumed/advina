@@ -44,9 +44,9 @@ detect_distro() {
 
 # What it takes to build advina, then what the desktop uses at run time
 # (those are tried one by one, a missing one only gives a warning).
-RUNTIME_ARCH="pipewire wireplumber brightnessctl networkmanager bluez bluez-utils playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-cursors xdg-desktop-portal-gtk xorg-xwayland libnotify flatpak pciutils"
-RUNTIME_FEDORA="pipewire wireplumber brightnessctl NetworkManager bluez playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-cursor-theme xdg-desktop-portal-gtk xorg-x11-server-Xwayland libnotify flatpak pciutils"
-RUNTIME_DEBIAN="pipewire wireplumber brightnessctl network-manager bluez playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-icon-theme dbus-user-session xdg-desktop-portal-gtk xwayland libnotify-bin flatpak pciutils"
+RUNTIME_ARCH="gnome-keyring pipewire wireplumber brightnessctl networkmanager bluez bluez-utils playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-cursors xdg-desktop-portal-gtk xorg-xwayland libnotify flatpak pciutils"
+RUNTIME_FEDORA="gnome-keyring pipewire wireplumber brightnessctl NetworkManager bluez playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-cursor-theme xdg-desktop-portal-gtk xorg-x11-server-Xwayland libnotify flatpak pciutils"
+RUNTIME_DEBIAN="gnome-keyring libpam-gnome-keyring pipewire wireplumber brightnessctl network-manager bluez playerctl power-profiles-daemon cliphist wl-clipboard foot xdg-utils adwaita-icon-theme dbus-user-session xdg-desktop-portal-gtk xwayland libnotify-bin flatpak pciutils"
 
 install_packages() {
     case "$1" in
@@ -157,6 +157,7 @@ main() {
     enable_services
 
     use_advina_login "$distro"
+    keyring_at_login
 
     if [ "${ADVINA_UPDATING:-0}" = "1" ]; then
         return
@@ -199,6 +200,19 @@ enable_services() {
         $SUDO systemctl enable --now power-profiles-daemon.service || warn "could not start power-profiles-daemon"
     fi
     return 0
+}
+
+# The advina login screen unlocks GNOME Keyring with the password typed
+# there, so apps that keep logins in it never ask (like GNOME does).
+keyring_at_login() {
+    local pam=/etc/pam.d/greetd
+    [ -f "$pam" ] || return 0
+    ls /usr/lib*/security/pam_gnome_keyring.so /usr/lib/*/security/pam_gnome_keyring.so /lib/*/security/pam_gnome_keyring.so >/dev/null 2>&1 || return 0
+    grep -q pam_gnome_keyring "$pam" && return 0
+    step "Unlocking the keyring at login"
+    $SUDO cp "$pam" "$pam.before-advina-keyring" 2>/dev/null || true
+    printf '%s\n' "auth       optional     pam_gnome_keyring.so" "session    optional     pam_gnome_keyring.so auto_start" | $SUDO tee -a "$pam" >/dev/null ||
+        warn "could not set up the keyring unlock"
 }
 
 # On a KDE machine that starts on SDDM or the Plasma Login Manager, the advina login screen takes over
