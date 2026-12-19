@@ -300,7 +300,8 @@ impl Wm {
                 let alive = current.as_ref().map(|f| match f {
                     crate::xwayland::KbFocus::X11(x) => self.window_for_x11(x).is_some(),
                     crate::xwayland::KbFocus::Wl(s) => {
-                        self.window_for_surface(s).is_some() || layer_map_for_output(&output).layer_for_surface(s, WindowSurfaceType::TOPLEVEL).is_some()
+                        // A layer surface on any screen (the notes may be on another one).
+                        self.window_for_surface(s).is_some() || self.space.outputs().any(|o| layer_map_for_output(o).layer_for_surface(s, WindowSurfaceType::TOPLEVEL).is_some())
                     }
                 });
                 if alive != Some(true) {

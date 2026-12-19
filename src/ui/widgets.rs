@@ -328,8 +328,16 @@ impl Widgets {
         (s, Task::batch(tasks))
     }
 
+    /// Save the notes now if they were typed in (before the daemon quits).
+    fn flush_notes(&mut self) {
+        if self.notes_dirty.take().is_some() {
+            write_notes(&self.notes.text());
+        }
+    }
+
     /// Follow the settings file: move, remove or add widgets at once.
     fn apply_config(&mut self) -> Task<Msg> {
+        self.flush_notes();
         let cfg = Config::load();
         if !cfg.widgets || KINDS.iter().all(|k| !k.shown(&cfg)) {
             std::process::exit(0);
@@ -421,9 +429,8 @@ impl Widgets {
     fn update(&mut self, m: Msg) -> Task<Msg> {
         match m {
             Msg::Tick => {
-                if self.notes_dirty.is_some_and(|t| t.elapsed() >= Duration::from_millis(800)) {
-                    self.notes_dirty = None;
-                    write_notes(&self.notes.text());
+                if self.notes_dirty.is_some_and(|t| t.elapsed() >= Duration::from_millis(400)) {
+                    self.flush_notes();
                 }
                 if self.cfg.game_pause_widgets && sys::game_on() {
                     return Task::none();

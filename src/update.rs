@@ -17,6 +17,10 @@ const MANAGERS: [(&str, &str); 10] = [
 ];
 
 fn has(cmd: &str) -> bool {
+    // Debian's "pacman" game is on PATH too: only Arch has pacman.conf.
+    if cmd == "pacman" && !std::path::Path::new("/etc/pacman.conf").exists() {
+        return false;
+    }
     std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).any(|d| d.join(cmd).is_file()))
         .unwrap_or(false)

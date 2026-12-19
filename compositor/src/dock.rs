@@ -84,9 +84,7 @@ impl Wm {
             self.focus_window(top);
             return true;
         }
-        if ws != self.workspace && !minimized {
-            self.switch_workspace(ws);
-        } else if minimized && ws != self.workspace {
+        if ws != self.workspace {
             self.switch_workspace(ws);
         }
         self.activate(w);

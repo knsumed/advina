@@ -231,11 +231,16 @@ pub fn start_service() -> Result<(), String> {
 }
 
 fn list(filter: Option<&str>) -> Vec<(String, String)> {
+    try_list(filter).unwrap_or_default()
+}
+
+/// None when bluetoothctl did not answer (not the same as "no devices").
+fn try_list(filter: Option<&str>) -> Option<Vec<(String, String)>> {
     let args: Vec<&str> = match filter {
         Some(f) => vec!["devices", f],
         None => vec!["devices"],
     };
-    parse_devices(&out("bluetoothctl", &args).unwrap_or_default())
+    out("bluetoothctl", &args).map(|s| parse_devices(&s))
 }
 
 /// Known and nearby devices: paired ones first.
@@ -252,8 +257,23 @@ pub fn devices() -> Vec<Device> {
     v
 }
 
+/// The connect window is pairing, connecting or searching: the watcher
+/// leaves the radio alone for a moment.
+fn busy_file() -> std::path::PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("advina-bt-busy")
+}
+
+fn mark_busy() {
+    let _ = std::fs::write(busy_file(), "");
+}
+
+fn busy() -> bool {
+    std::fs::metadata(busy_file()).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < Duration::from_secs(45))
+}
+
 /// Look for devices for `secs` seconds (blocking), then list them.
 pub fn scan(secs: u64) -> Vec<Device> {
+    mark_busy();
     let _ = run_all("rfkill", &["unblock", "bluetooth"], Duration::from_secs(3));
     let _ = run_all("bluetoothctl", &["power", "on"], Duration::from_secs(5));
     let _ = run_all("bluetoothctl", &["--timeout", &secs.to_string(), "scan", "on"], Duration::from_secs(secs + 5));
@@ -287,6 +307,7 @@ fn ready(mac: &str) {
 
 /// One step of connecting, for the connect window.
 pub fn pair(mac: &str) -> Result<(), String> {
+    mark_busy();
     ready(mac);
     // No agent to answer questions here: "just works" pairing (the other
     // device, a phone say, may show a code to accept).
@@ -308,6 +329,7 @@ pub fn pair(mac: &str) -> Result<(), String> {
 }
 
 pub fn connect_device(mac: &str) -> Result<(), String> {
+    mark_busy();
     pause(mac, false);
     // Headphones often connect by themselves right after pairing.
     if connected(mac) {
@@ -583,8 +605,8 @@ fn pause(mac: &str, on: bool) {
 /// (A call to a device that is off takes about 5 s to give up.)
 pub fn retry_gap(since: Duration) -> Duration {
     Duration::from_secs(match since.as_secs() {
-        0..=119 => 2,
-        120..=599 => 8,
+        0..=119 => 4,
+        120..=599 => 10,
         _ => 20,
     })
 }
@@ -640,15 +662,17 @@ pub fn watch() {
             continue;
         }
         let Some(show) = out("bluetoothctl", &["show"]) else { continue };
+        // Off (airplane mode, a key, another tool): leave it off.
         if !show.lines().any(|l| l.trim() == "Powered: yes") {
-            // The radio went off without the user asking (after sleep, say).
-            if tick % 10 == 0 && show.contains("Controller") {
-                let _ = run_all("rfkill", &["unblock", "bluetooth"], Duration::from_secs(3));
-                let _ = run_all("bluetoothctl", &["power", "on"], Duration::from_secs(5));
-            }
             continue;
         }
-        let now: Vec<String> = list(Some("Connected")).into_iter().map(|d| d.0).collect();
+        // Pairing or searching in the connect window: keep the radio free.
+        if busy() {
+            continue;
+        }
+        // No answer this time: look again later rather than think all went away.
+        let Some(now) = try_list(Some("Connected")) else { continue };
+        let now: Vec<String> = now.into_iter().map(|d| d.0).collect();
         for mac in now.iter().filter(|m| !was.contains(m)) {
             lost.remove(mac);
             next.remove(mac);
@@ -686,7 +710,7 @@ pub fn watch() {
             if ok || text.contains("Connection successful") || connected(mac) {
                 // The next look sees it connected and sets up its sound.
                 next.remove(mac);
-                continue;
+                break;
             }
             let n = misses.entry(mac.clone()).or_insert(0);
             *n += 1;
@@ -696,6 +720,9 @@ pub fn watch() {
             }
             let since = lost.get(mac).copied().unwrap_or(start).elapsed();
             next.insert(mac.clone(), Instant::now() + retry_gap(since));
+            // One call per look: with several devices off, each call taking
+            // ~5 s, the others connecting by themselves are still seen soon.
+            break;
         }
     }
     crate::sys::release_instance("bt-watch");
@@ -708,7 +735,7 @@ mod tests {
     #[test]
     fn retries_slow_down() {
         let g = |s| retry_gap(Duration::from_secs(s));
-        assert!(g(0) <= Duration::from_secs(3));
+        assert!(g(0) <= Duration::from_secs(5));
         assert!(g(30) < g(300) && g(300) < g(3600));
         assert_eq!(g(3600), g(86400));
     }
