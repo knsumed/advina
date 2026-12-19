@@ -1,26 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 736 736" width="128" height="128">
-  <!-- The Store: a shopping bag in pastel stripes on a dark tile. -->
+  <!-- The Store: a striped shopping bag on a rounded screen, like the Terminal. -->
   <defs>
     <clipPath id="bag">
       <path d="M180 276H556Q574 276 572 294L557 494Q551 590 458 590H278Q185 590 179 494L164 294Q162 276 180 276Z"/>
     </clipPath>
-    <linearGradient id="handle" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#C3B1E1"/>
-      <stop offset="1" stop-color="#F4A6B8"/>
-    </linearGradient>
   </defs>
-  <rect width="736" height="736" rx="168" fill="#24252F"/>
-  <path d="M252 276A116 116 0 0 1 484 276H442A74 74 0 0 0 294 276Z" fill="url(#handle)"/>
-  <g clip-path="url(#bag)">
-    <g transform="rotate(-18 368 430)">
-      <rect x="40"  y="150" width="110" height="560" fill="#C3B1E1"/>
-      <rect x="150" y="150" width="90" height="560" fill="#F4A6B8"/>
-      <rect x="240" y="150" width="90" height="560" fill="#F7C59F"/>
-      <rect x="330" y="150" width="90" height="560" fill="#F9E79F"/>
-      <rect x="420" y="150" width="90" height="560" fill="#A6D9B5"/>
-      <rect x="510" y="150" width="90" height="560" fill="#9FC9F0"/>
-      <rect x="600" y="150" width="140" height="560" fill="#C3B1E1"/>
+  <rect width="736" height="736" rx="168" fill="#8A6A55"/>
+  <rect x="34" y="34" width="668" height="668" rx="140" fill="#24252F"/>
+  <g transform="translate(368 390) scale(0.84) translate(-368 -390)">
+    <path d="M252 276A116 116 0 0 1 484 276H442A74 74 0 0 0 294 276Z" fill="#E9B896"/>
+    <g clip-path="url(#bag)">
+      <g transform="rotate(-18 368 430)">
+        <rect x="40"  y="150" width="110" height="560" fill="#E9B896"/>
+        <rect x="150" y="150" width="90" height="560" fill="#F4D8C4"/>
+        <rect x="240" y="150" width="90" height="560" fill="#E9B896"/>
+        <rect x="330" y="150" width="90" height="560" fill="#C08C70"/>
+        <rect x="420" y="150" width="90" height="560" fill="#E9B896"/>
+        <rect x="510" y="150" width="90" height="560" fill="#F4D8C4"/>
+        <rect x="600" y="150" width="140" height="560" fill="#E9B896"/>
+      </g>
     </g>
-    <rect x="150" y="276" width="440" height="26" fill="#FFFFFF" opacity="0.35"/>
   </g>
 </svg>

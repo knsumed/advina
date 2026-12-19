@@ -211,21 +211,19 @@ pub fn terminal_svg(p: &Palette) -> String {
         .replace("#24252F", &Palette::hex_of(p.s0))
 }
 
-/// The Store icon's SVG: six stripes around the accent's hue on the
-/// theme's darkest surface.
+/// The Store icon's SVG, styled like the Terminal: a frame in a darker
+/// shade of the accent, the theme's darkest surface, and a bag striped in
+/// the accent with a lighter and a darker tint of it.
 pub fn store_svg(p: &Palette) -> String {
-    let accent = Palette::hex_of(p.accent);
-    let (h, sat, l) = crate::theme::hex_hsl(&accent).unwrap_or((25.0, 70.0, 75.0));
-    let (sat, l) = (sat.clamp(45.0, 85.0), l.clamp(68.0, 82.0));
-    let stripe = |i: i32| crate::theme::hsl_hex(h + (i - 2) as f32 * 45.0, sat, l);
-    // The file's own pastels are replaced: keep them in step with assets/advina-store.svg.
+    let a = p.accent;
+    let shade = |k: f32| Palette::hex_of(Color { r: (a.r * k).min(1.0), g: (a.g * k).min(1.0), b: (a.b * k).min(1.0), a: 1.0 });
+    let light = Palette::hex_of(Color { r: a.r + (1.0 - a.r) * 0.45, g: a.g + (1.0 - a.g) * 0.45, b: a.b + (1.0 - a.b) * 0.45, a: 1.0 });
+    // Keep in step with assets/advina-store.svg.
     include_str!("../../assets/advina-store.svg")
-        .replace("#C3B1E1", &stripe(0))
-        .replace("#F4A6B8", &stripe(1))
-        .replace("#F7C59F", &stripe(2))
-        .replace("#F9E79F", &stripe(3))
-        .replace("#A6D9B5", &stripe(4))
-        .replace("#9FC9F0", &stripe(5))
+        .replace("#8A6A55", &shade(0.6))
+        .replace("#F4D8C4", &light)
+        .replace("#C08C70", &shade(0.8))
+        .replace("#E9B896", &Palette::hex_of(a))
         .replace("#24252F", &Palette::hex_of(p.s0))
 }
 
@@ -389,7 +387,7 @@ mod logo_tests {
         let p = crate::theme::Palette::from_config(&cfg);
         let store = super::store_svg(&p);
         let term = super::terminal_svg(&p);
-        assert!(!store.contains("#F7C59F") && !store.contains("#24252F"));
+        assert!(!store.contains("#E9B896") && !store.contains("#24252F"));
         assert!(term.contains(&crate::theme::Palette::hex_of(p.accent)) && !term.contains("#E9B896"));
         std::fs::write(std::env::temp_dir().join("advina-store-test.svg"), store).unwrap();
         std::fs::write(std::env::temp_dir().join("advina-terminal-test.svg"), term).unwrap();
