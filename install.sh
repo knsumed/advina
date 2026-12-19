@@ -163,6 +163,7 @@ main() {
     printf 'SRC_DIR=%s\nPREFIX=%s\n' "$SRC_DIR" "$PREFIX" >"$CONFIG_DIR/advina/install"
 
     check_nvidia
+    sober_opengl
 
     enable_services
 
@@ -444,6 +445,32 @@ nvidia_flatpak() {
                 echo "  Sober: two GPUs, so it runs through XWayland."
         fi
     fi
+}
+
+# Sober's Vulkan renderer loses text boxes once its window is resized or
+# fullscreen (the box gains and drops focus in a loop, so typing does
+# nothing; vinegarhq/sober#1906). OpenGL does not have that problem.
+sober_opengl() {
+    command -v flatpak >/dev/null || return 0
+    flatpak info org.vinegarhq.Sober >/dev/null 2>&1 || flatpak info --user org.vinegarhq.Sober >/dev/null 2>&1 || return 0
+    conf="$HOME/.var/app/org.vinegarhq.Sober/config/sober/config.json"
+    mkdir -p "$(dirname "$conf")"
+    if [ ! -s "$conf" ]; then
+        printf '{\n    "use_opengl": true\n}\n' > "$conf"
+    elif command -v python3 >/dev/null; then
+        python3 -I - "$conf" <<'PY' || true
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+d["use_opengl"] = True
+json.dump(d, open(p, "w"), indent=4)
+PY
+    elif command -v jq >/dev/null; then
+        jq '.use_opengl = true' "$conf" > "$conf.tmp" && mv "$conf.tmp" "$conf" || true
+    else
+        return 0
+    fi
+    echo "  Sober: OpenGL renderer (typing in text boxes works)."
 }
 
 main "$@"
