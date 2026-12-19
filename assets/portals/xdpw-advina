@@ -3,4 +3,4 @@
 # several screens the first one is shared.
 [screencast]
 chooser_type=none
-max_fps=60
+max_fps=30

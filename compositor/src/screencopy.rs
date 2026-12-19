@@ -11,6 +11,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use smithay::{
+    backend::allocator::{dmabuf::Dmabuf, Buffer, Fourcc},
     backend::renderer::{gles::GlesTexture, Bind, ExportMem, ImportAll, ImportMem, Offscreen, Renderer, Texture},
     output::Output,
     reexports::{
@@ -49,6 +50,8 @@ struct Target {
 pub struct Pending {
     frame: ZwlrScreencopyFrameV1,
     buffer: WlBuffer,
+    /// A GPU buffer: the screen is drawn straight into it.
+    gpu: Option<Dmabuf>,
     target: Target,
     damage: bool,
     since: Instant,
@@ -112,6 +115,11 @@ impl Dispatch<ZwlrScreencopyManagerV1, ()> for Wm {
                 let (w, h) = (t.region.size.w as u32, t.region.size.h as u32);
                 frame.buffer(wl_shm::Format::Xrgb8888, w, h, w * 4);
                 if frame.version() >= 3 {
+                    // GPU buffers for whole screens (what the screen sharing
+                    // portal asks for; it will not share without the offer).
+                    if t.region.loc == (0, 0).into() && screen_size(state, &t.output).map(|s| t.output.current_transform().transform_size(s)) == Some(t.region.size) {
+                        frame.linux_dmabuf(Fourcc::Xrgb8888 as u32, w, h);
+                    }
                     frame.buffer_done();
                 }
             }
@@ -141,19 +149,25 @@ impl Dispatch<ZwlrScreencopyFrameV1, FrameData> for Wm {
             return;
         };
         let (w, h) = (target.region.size.w, target.region.size.h);
-        let fits = smithay::wayland::shm::with_buffer_contents(&buffer, |_, len, b| {
-            matches!(b.format, wl_shm::Format::Xrgb8888 | wl_shm::Format::Argb8888)
-                && b.width == w
-                && b.height == h
-                && b.stride >= w * 4
-                && b.offset as usize + b.stride as usize * h as usize <= len
-        })
-        .unwrap_or(false);
+        let whole = target.region.loc == (0, 0).into()
+            && screen_size(state, &target.output).map(|s| target.output.current_transform().transform_size(s)) == Some(target.region.size);
+        let gpu = smithay::wayland::dmabuf::get_dmabuf(&buffer).ok().cloned();
+        let fits = match &gpu {
+            Some(d) => whole && d.size() == (w, h).into(),
+            None => smithay::wayland::shm::with_buffer_contents(&buffer, |_, len, b| {
+                matches!(b.format, wl_shm::Format::Xrgb8888 | wl_shm::Format::Argb8888)
+                    && b.width == w
+                    && b.height == h
+                    && b.stride >= w * 4
+                    && b.offset as usize + b.stride as usize * h as usize <= len
+            })
+            .unwrap_or(false),
+        };
         if !fits {
             frame.failed();
             return;
         }
-        state.screencopy.push(Pending { frame: frame.clone(), buffer, target, damage, since: Instant::now() });
+        state.screencopy.push(Pending { frame: frame.clone(), buffer, gpu, target, damage, since: Instant::now() });
         if !damage {
             state.redraw();
         }
@@ -169,7 +183,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, FrameData> for Wm {
 /// because something did) or when they have waited long enough.
 pub fn serve<R>(renderer: &mut R, wm: &mut Wm, output: &Output, changed: bool)
 where
-    R: Renderer + ImportAll + ImportMem + Offscreen<GlesTexture> + Bind<GlesTexture> + ExportMem,
+    R: Renderer + ImportAll + ImportMem + Offscreen<GlesTexture> + Bind<GlesTexture> + Bind<Dmabuf> + ExportMem,
     R::TextureId: Texture + Clone + Send + 'static,
 {
     let due = |p: &Pending| &p.target.output == output && (!p.damage || changed || p.since.elapsed() >= KEEPALIVE);
@@ -178,9 +192,26 @@ where
     }
     let (ready, rest): (Vec<Pending>, Vec<Pending>) = std::mem::take(&mut wm.screencopy).into_iter().partition(|p| due(p));
     wm.screencopy = rest;
-    let picture = crate::screenshot::render_rgba(renderer, wm, output, output.current_transform());
     let now = monotonic();
-    for p in ready {
+    let (gpu, cpu): (Vec<Pending>, Vec<Pending>) = ready.into_iter().partition(|p| p.gpu.is_some());
+    for p in gpu {
+        if !p.frame.is_alive() {
+            continue;
+        }
+        let mut dmabuf = p.gpu.clone().unwrap();
+        match crate::screenshot::render_into(renderer, &mut dmabuf, wm, output, output.current_transform()) {
+            Ok(()) => send_ready(&p, now),
+            Err(e) => {
+                tracing::warn!("screen sharing: {e}");
+                p.frame.failed();
+            }
+        }
+    }
+    if cpu.is_empty() {
+        return;
+    }
+    let picture = crate::screenshot::render_rgba(renderer, wm, output, output.current_transform());
+    for p in cpu {
         if !p.frame.is_alive() {
             continue;
         }
@@ -214,13 +245,17 @@ where
             p.frame.failed();
             continue;
         }
-        p.frame.flags(zwlr_screencopy_frame_v1::Flags::empty());
-        if p.damage {
-            p.frame.damage(0, 0, p.target.region.size.w as u32, p.target.region.size.h as u32);
-        }
-        let secs = now.as_secs();
-        p.frame.ready((secs >> 32) as u32, secs as u32, now.subsec_nanos());
+        send_ready(&p, now);
     }
+}
+
+fn send_ready(p: &Pending, now: Duration) {
+    p.frame.flags(zwlr_screencopy_frame_v1::Flags::empty());
+    if p.damage {
+        p.frame.damage(0, 0, p.target.region.size.w as u32, p.target.region.size.h as u32);
+    }
+    let secs = now.as_secs();
+    p.frame.ready((secs >> 32) as u32, secs as u32, now.subsec_nanos());
 }
 
 /// CLOCK_MONOTONIC, as screencopy timestamps are.

@@ -229,6 +229,28 @@ where
     Ok((data, size, flipped))
 }
 
+/// Draw the whole screen (without the pointer) into an app's GPU buffer,
+/// turned the way the screen shows it, and wait until it is done.
+pub fn render_into<R, T>(renderer: &mut R, target: &mut T, wm: &Wm, output: &Output, transform: Transform) -> Result<(), String>
+where
+    R: Renderer + ImportAll + ImportMem + Bind<T>,
+    R::TextureId: Texture + Clone + Send + 'static,
+{
+    let geo = wm.space.output_geometry(output).ok_or("screen is gone")?;
+    let scale = output.current_scale().fractional_scale();
+    let upright: Size<i32, Physical> = geo.size.to_f64().to_physical(scale).to_i32_round();
+    let mut fb = renderer.bind(target).map_err(|e| e.to_string())?;
+    CAPTURING.with(|c| c.set(true));
+    let elements = crate::render::output_elements(wm, renderer, output, Vec::new());
+    CAPTURING.with(|c| c.set(false));
+    let mut damage = OutputDamageTracker::new(upright, scale, transform);
+    let result = damage
+        .render_output(renderer, &mut fb, 0, &elements, wm.theme.background_f32())
+        .map_err(|e| format!("{e:?}"))?;
+    let _ = result.sync.wait();
+    Ok(())
+}
+
 fn save(rgba: &[u8], w: u32, h: u32) -> Done {
     let png = match encode_png(rgba, w, h) {
         Ok(p) => p,
