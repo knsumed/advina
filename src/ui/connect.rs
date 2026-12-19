@@ -1,5 +1,5 @@
 //! The small windows that join a Wi-Fi network or a Bluetooth device:
-//! `advina connect-wifi NAME [open|secure|known]` and
+//! `advina connect-wifi NAME [open|secure] [known]` and
 //! `advina connect-bt ADDRESS NAME [paired]`, opened from Settings.
 
 use super::{icon, pill, popup_settings};
@@ -21,7 +21,7 @@ enum Step {
 
 #[derive(Debug, Clone)]
 enum What {
-    Wifi { ssid: String, secure: bool },
+    Wifi { ssid: String, secure: bool, known: bool },
     Bt { mac: String, name: String, paired: bool },
 }
 
@@ -30,6 +30,8 @@ struct Connect {
     what: What,
     password: String,
     show: bool,
+    /// Showing the password field.
+    ask: bool,
     step: Step,
 }
 
@@ -90,11 +92,9 @@ fn update(s: &mut Connect, m: Msg) -> Task<Msg> {
             if matches!(s.step, Step::Busy(_) | Step::Done(_)) {
                 return Task::none();
             }
-            if let What::Wifi { secure: true, .. } = s.what {
-                if s.password.chars().count() < 8 {
-                    s.step = Step::Failed("The password has at least 8 characters".into());
-                    return Task::none();
-                }
+            if s.ask && s.password.is_empty() {
+                s.step = Step::Failed("Enter the password".into());
+                return Task::none();
             }
             return start(s);
         }
@@ -107,8 +107,17 @@ fn update(s: &mut Connect, m: Msg) -> Task<Msg> {
             }
         }
         Msg::Paired(Err(e)) | Msg::Finished(Err(e)) => {
+            // Saved or "open" but it wants a password after all: ask.
+            let wifi = matches!(s.what, What::Wifi { .. });
+            if wifi && (e == net::NEEDS_PASSWORD || e == "Wrong password") {
+                s.ask = true;
+                if let What::Wifi { secure, known, .. } = &mut s.what {
+                    *secure = true;
+                    *known = false;
+                }
+            }
             s.step = Step::Failed(e);
-            if let What::Wifi { secure: true, .. } = s.what {
+            if s.ask {
                 s.password.clear();
                 return iced::widget::operation::focus(password_id());
             }
@@ -130,7 +139,15 @@ fn update(s: &mut Connect, m: Msg) -> Task<Msg> {
 fn view(s: &Connect) -> Element<'_, Msg> {
     let p = s.p;
     let (glyph, name, kind) = match &s.what {
-        What::Wifi { ssid, secure } => (super::icon::WIFI, ssid.clone(), if *secure { "Wi-Fi · secured" } else { "Wi-Fi · open" }),
+        What::Wifi { ssid, secure, known } => (
+            super::icon::WIFI,
+            ssid.clone(),
+            match (*known, *secure) {
+                (true, _) => "Wi-Fi · saved",
+                (false, true) => "Wi-Fi · secured",
+                (false, false) => "Wi-Fi · open",
+            },
+        ),
         What::Bt { name, paired, .. } => (super::icon::BT, name.clone(), if *paired { "Bluetooth" } else { "Bluetooth · new device" }),
     };
     let head = row![
@@ -141,7 +158,7 @@ fn view(s: &Connect) -> Element<'_, Msg> {
     .align_y(Alignment::Center);
 
     let mut body = column![head].spacing(14);
-    let asking = matches!(s.what, What::Wifi { secure: true, .. }) && !matches!(s.step, Step::Busy(_) | Step::Done(_));
+    let asking = s.ask && !matches!(s.step, Step::Busy(_) | Step::Done(_));
     if asking {
         let input = text_input("Password", &s.password)
             .id(password_id())
@@ -189,15 +206,18 @@ pub fn run(args: &[String]) -> Result<(), iced_layershell::Error> {
     let p = Palette::from_config(&Config::load());
     let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
     let what = if arg(0) == "connect-wifi" {
-        What::Wifi { ssid: arg(1), secure: arg(2) == "secure" }
+        // Old form: `NAME known` (saved, secured).
+        let known = args.iter().skip(2).any(|a| a == "known");
+        What::Wifi { ssid: arg(1), secure: arg(2) == "secure" || arg(2) == "known", known }
     } else {
         What::Bt { mac: arg(1), name: if arg(2).is_empty() { arg(1) } else { arg(2) }, paired: arg(3) == "paired" }
     };
-    let asks = matches!(what, What::Wifi { secure: true, .. });
-    let height = if asks { 236 } else { 186 };
+    let asks = matches!(what, What::Wifi { secure: true, known: false, .. });
+    // Wi-Fi keeps room for the password: a saved one may turn out wrong.
+    let height = if matches!(what, What::Wifi { .. }) { 236 } else { 186 };
     iced_layershell::application(
         move || {
-            let mut s = Connect { p, what: what.clone(), password: String::new(), show: false, step: Step::Ask };
+            let mut s = Connect { p, what: what.clone(), password: String::new(), show: false, ask: asks, step: Step::Ask };
             // Nothing to type: start at once.
             let first = if asks { iced::widget::operation::focus(password_id()) } else { start(&mut s) };
             (s, first)

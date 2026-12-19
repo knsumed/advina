@@ -132,25 +132,40 @@ pub fn networks(rescan: bool) -> Vec<Network> {
     parse_networks(&list.1, &saved)
 }
 
-/// Connect, with a password for a new secured network. Err: why not, in
-/// words a person understands.
+/// What `connect` says when the network wants a password it was not given.
+pub const NEEDS_PASSWORD: &str = "This network needs a password";
+
+/// Connect, with a password for a secured network (or none to use the saved
+/// one). Err: why not, in words a person understands.
 pub fn connect(ssid: &str, password: Option<&str>) -> Result<(), String> {
-    let saved = saved_wifi();
-    let (ok, text) = if password.is_none() && saved.iter().any(|s| s == ssid) {
-        run_all("nmcli", &["connection", "up", "id", ssid], Duration::from_secs(45))
-    } else {
-        let mut args = vec!["device", "wifi", "connect", ssid];
-        if let Some(p) = password.filter(|p| !p.is_empty()) {
-            args.extend(["password", p]);
+    let password = password.filter(|p| !p.is_empty());
+    let saved = saved_wifi().iter().any(|s| s == ssid);
+    let (ok, text) = match password {
+        None if saved => run_all("nmcli", &["connection", "up", "id", ssid], Duration::from_secs(45)),
+        None => run_all("nmcli", &["device", "wifi", "connect", ssid], Duration::from_secs(45)),
+        Some(p) => {
+            // An old profile would keep the old (maybe wrong) password.
+            if saved {
+                forget_failed(ssid);
+            }
+            run_all("nmcli", &["device", "wifi", "connect", ssid, "password", p], Duration::from_secs(45))
         }
-        run_all("nmcli", &args, Duration::from_secs(45))
     };
     if ok {
         return Ok(());
     }
+    crate::sys::log_line(&format!("wifi {ssid}: {}", text.trim()));
     let low = text.to_lowercase();
-    Err(if low.contains("secrets were required") || low.contains("password") || low.contains("802-11-wireless-security") {
-        "Wrong password".into()
+    let secrets = ["secrets were required", "no secrets", "802-11-wireless-security", "psk", "password", "key-mgmt"].iter().any(|k| low.contains(k));
+    Err(if secrets {
+        // A failed try without password leaves a useless profile behind:
+        // it would make the network look "saved" next time.
+        if password.is_some() || !saved {
+            forget_failed(ssid);
+        }
+        if password.is_some() { "Wrong password".into() } else { NEEDS_PASSWORD.into() }
+    } else if low.contains("not authorized") || low.contains("insufficient privileges") || low.contains("permission denied") {
+        "Not allowed to change the network (polkit)".into()
     } else if low.contains("no network with ssid") {
         "This network is out of reach".into()
     } else if low.contains("not installed") {
@@ -239,29 +254,58 @@ pub fn devices() -> Vec<Device> {
 
 /// Look for devices for `secs` seconds (blocking), then list them.
 pub fn scan(secs: u64) -> Vec<Device> {
+    let _ = run_all("rfkill", &["unblock", "bluetooth"], Duration::from_secs(3));
+    let _ = run_all("bluetoothctl", &["power", "on"], Duration::from_secs(5));
     let _ = run_all("bluetoothctl", &["--timeout", &secs.to_string(), "scan", "on"], Duration::from_secs(secs + 5));
     devices()
 }
 
+/// Make sure the radio is on and BlueZ still knows the device (it forgets
+/// devices seen in a search after a while): search a few seconds if not.
+fn ready(mac: &str) {
+    let _ = run_all("rfkill", &["unblock", "bluetooth"], Duration::from_secs(3));
+    let _ = run_all("bluetoothctl", &["power", "on"], Duration::from_secs(5));
+    if !list(None).iter().any(|(m, _)| m == mac) {
+        let _ = run_all("bluetoothctl", &["--timeout", "8", "scan", "on"], Duration::from_secs(12));
+    }
+}
+
 /// One step of connecting, for the connect window.
 pub fn pair(mac: &str) -> Result<(), String> {
-    let (ok, text) = run_all("bluetoothctl", &["--timeout", "30", "pair", mac], Duration::from_secs(35));
+    ready(mac);
+    // No agent to answer questions here: "just works" pairing (the other
+    // device, a phone say, may show a code to accept).
+    let (ok, text) = run_all("bluetoothctl", &["--agent", "NoInputNoOutput", "--timeout", "30", "pair", mac], Duration::from_secs(35));
     if ok || text.contains("Pairing successful") || text.contains("AlreadyExists") {
         let _ = run_all("bluetoothctl", &["trust", mac], Duration::from_secs(5));
-        Ok(())
-    } else if text.contains("not available") {
+        return Ok(());
+    }
+    crate::sys::log_line(&format!("bluetooth pair {mac}: {}", text.trim()));
+    if text.contains("not available") {
         Err("The device is not in reach: put it in pairing mode".into())
-    } else if text.contains("AuthenticationFailed") || text.contains("AuthenticationCanceled") {
+    } else if text.contains("AuthenticationFailed") || text.contains("AuthenticationCanceled") || text.contains("AuthenticationRejected") {
         Err("The device refused the pairing".into())
+    } else if text.contains("No default controller") || text.contains("org.bluez.Error.NotReady") {
+        Err("Bluetooth is off".into())
     } else {
         Err("Pairing failed: is the device in pairing mode?".into())
     }
 }
 
 pub fn connect_device(mac: &str) -> Result<(), String> {
-    let (ok, text) = run_all("bluetoothctl", &["--timeout", "20", "connect", mac], Duration::from_secs(25));
-    if ok || text.contains("Connection successful") {
-        Ok(())
+    ready(mac);
+    let mut last = String::new();
+    for _ in 0..2 {
+        let (ok, text) = run_all("bluetoothctl", &["--timeout", "20", "connect", mac], Duration::from_secs(25));
+        if ok || text.contains("Connection successful") {
+            return Ok(());
+        }
+        last = text;
+        std::thread::sleep(Duration::from_millis(800));
+    }
+    crate::sys::log_line(&format!("bluetooth connect {mac}: {}", last.trim()));
+    if last.contains("No default controller") || last.contains("NotReady") {
+        Err("Bluetooth is off".into())
     } else {
         Err("Could not connect: is the device on and near?".into())
     }

@@ -693,8 +693,11 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
         }
         Msg::Connect(n) => {
             // A small window asks for the password and shows how it goes.
-            let how = if n.known { "known" } else if n.secure { "secure" } else { "open" };
-            sys::spawn(&sys::self_exe(), &["connect-wifi", &n.ssid, how]);
+            let mut args = vec!["connect-wifi", n.ssid.as_str(), if n.secure { "secure" } else { "open" }];
+            if n.known {
+                args.push("known");
+            }
+            sys::spawn(&sys::self_exe(), &args);
         }
         Msg::Disconnect(ssid) => return bg(move || crate::net::disconnect(&ssid), |_| Msg::Refresh),
         Msg::Forget(ssid) => return bg(move || crate::net::forget(&ssid), |_| Msg::Refresh),
