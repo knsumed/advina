@@ -109,6 +109,9 @@ pub fn app_badge<'a, M: 'a>(name: &str, size: f32) -> Element<'a, M> {
 /// The logo of an app from the icon theme (Mignon pastel by default), or a
 /// pastel badge with its first letter when the theme has none.
 pub fn app_icon<'a, M: 'a>(app: &crate::apps::App, size: f32) -> Element<'a, M> {
+    if let Some(h) = themed_icon(&app.id) {
+        return svg(h).width(size).height(size).into();
+    }
     match crate::icons::for_app(app) {
         Some(path) => icon_file(&path, size),
         None => app_badge(&app.name, size),
@@ -156,6 +159,7 @@ pub mod icon {
     pub const BELL: &str = "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20.5a2 2 0 0 0 4 0";
     pub const BELL_OFF: &str = "M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l2 2H4M10 20.5a2 2 0 0 0 4 0M3 3l18 18";
     pub const CLOSE: &str = "M6 6l12 12M18 6L6 18";
+    pub const GAME: &str = "M6 8h12a4 4 0 0 1 4 4v2a3 3 0 0 1-5.4 1.8L15 14H9l-1.6 1.8A3 3 0 0 1 2 14v-2a4 4 0 0 1 4-4zM7.5 10v3M6 11.5h3M15.5 11h.01M17.5 12.5h.01";
     pub const CLIP: &str = "M9 4h6v3H9zM7 5.5H5v15h14v-15h-2";
 }
 
@@ -170,6 +174,59 @@ pub fn logo_svg(accent: Color) -> String {
     // The file's own browns are replaced: keep them in step with assets/logo.svg.
     let shade = |k: f32| Palette::hex_of(Color { r: accent.r * k, g: accent.g * k, b: accent.b * k, a: 1.0 });
     include_str!("../../assets/logo.svg").replace("#704C3B", &shade(0.62)).replace("#8E6651", &shade(0.80)).replace("#C9A189", &shade(1.0))
+}
+
+/// advina's own apps whose icons take their colours from the theme (the
+/// Store and the Terminal), drawn again when the settings change.
+pub fn themed_icon(id: &str) -> Option<svg::Handle> {
+    type Cache = Option<(Option<std::time::SystemTime>, svg::Handle, svg::Handle)>;
+    thread_local! {
+        static CACHE: std::cell::RefCell<Cache> = const { std::cell::RefCell::new(None) };
+    }
+    let store = match id {
+        "advina-store" => true,
+        "advina-terminal" => false,
+        _ => return None,
+    };
+    let now = crate::theme::Config::modified();
+    CACHE.with_borrow_mut(|c| {
+        if !c.as_ref().is_some_and(|(when, ..)| *when == now) {
+            let p = Palette::from_config(&crate::theme::Config::load());
+            let handle = |text: String| svg::Handle::from_memory(text.into_bytes());
+            *c = Some((now, handle(store_svg(&p)), handle(terminal_svg(&p))));
+        }
+        c.as_ref().map(|(_, s, t)| if store { s.clone() } else { t.clone() })
+    })
+}
+
+/// The Terminal icon's SVG: the prompt in the accent, its frame a darker
+/// shade of it, on the theme's darkest surface.
+pub fn terminal_svg(p: &Palette) -> String {
+    let a = p.accent;
+    let frame = Palette::hex_of(Color { r: a.r * 0.6, g: a.g * 0.6, b: a.b * 0.6, a: 1.0 });
+    // Keep in step with assets/advina-terminal.svg.
+    include_str!("../../assets/advina-terminal.svg")
+        .replace("#8A6A55", &frame)
+        .replace("#E9B896", &Palette::hex_of(a))
+        .replace("#24252F", &Palette::hex_of(p.s0))
+}
+
+/// The Store icon's SVG: six stripes around the accent's hue on the
+/// theme's darkest surface.
+pub fn store_svg(p: &Palette) -> String {
+    let accent = Palette::hex_of(p.accent);
+    let (h, sat, l) = crate::theme::hex_hsl(&accent).unwrap_or((25.0, 70.0, 75.0));
+    let (sat, l) = (sat.clamp(45.0, 85.0), l.clamp(68.0, 82.0));
+    let stripe = |i: i32| crate::theme::hsl_hex(h + (i - 2) as f32 * 45.0, sat, l);
+    // The file's own pastels are replaced: keep them in step with assets/advina-store.svg.
+    include_str!("../../assets/advina-store.svg")
+        .replace("#C3B1E1", &stripe(0))
+        .replace("#F4A6B8", &stripe(1))
+        .replace("#F7C59F", &stripe(2))
+        .replace("#F9E79F", &stripe(3))
+        .replace("#A6D9B5", &stripe(4))
+        .replace("#9FC9F0", &stripe(5))
+        .replace("#24252F", &Palette::hex_of(p.s0))
 }
 
 pub fn icon<'a>(path: &str, color: Color, size: f32) -> Svg<'a> {
@@ -325,6 +382,19 @@ mod tests {
 
 #[cfg(test)]
 mod logo_tests {
+    #[test]
+    fn themed_icons_take_the_accent() {
+        let mut cfg = crate::theme::Config::default();
+        cfg.accent = "#A6D9B5".into();
+        let p = crate::theme::Palette::from_config(&cfg);
+        let store = super::store_svg(&p);
+        let term = super::terminal_svg(&p);
+        assert!(!store.contains("#F7C59F") && !store.contains("#24252F"));
+        assert!(term.contains(&crate::theme::Palette::hex_of(p.accent)) && !term.contains("#E9B896"));
+        std::fs::write(std::env::temp_dir().join("advina-store-test.svg"), store).unwrap();
+        std::fs::write(std::env::temp_dir().join("advina-terminal-test.svg"), term).unwrap();
+    }
+
     #[test]
     fn logo_takes_the_accent() {
         let svg = super::logo_svg(crate::theme::hex("#A6D9B5"));

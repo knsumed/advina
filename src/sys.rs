@@ -326,6 +326,24 @@ pub fn focus_workspace(i: u8) {
     let _ = wm(&format!("workspace {i}"));
 }
 
+// ---------- game mode
+
+/// The file the compositor keeps while game mode is on (its content says
+/// "quiet" when notifications should wait).
+pub fn game_flag() -> PathBuf {
+    runtime_dir().join("advina-game")
+}
+
+/// Is game mode on right now (by hand, or a full-screen game)?
+pub fn game_on() -> bool {
+    game_flag().exists()
+}
+
+/// Should notifications wait because a game is on?
+pub fn game_quiet() -> bool {
+    std::fs::read_to_string(game_flag()).is_ok_and(|c| c.contains("quiet"))
+}
+
 // ---------- one instance per popup
 
 fn runtime_dir() -> PathBuf {

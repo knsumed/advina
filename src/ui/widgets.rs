@@ -405,6 +405,9 @@ impl Widgets {
     fn update(&mut self, m: Msg) -> Task<Msg> {
         match m {
             Msg::Tick => {
+                if self.cfg.game_pause_widgets && sys::game_on() {
+                    return Task::none();
+                }
                 self.ticks += 1;
                 if let Some(now) = data::cpu_sample() {
                     if let Some(before) = self.cpu_last {
@@ -925,8 +928,12 @@ fn view(s: &Widgets, id: Id) -> Element<'_, Msg> {
 }
 
 fn subscription(s: &Widgets) -> Subscription<Msg> {
+    // A game is on: the widgets stay where they are but stop working,
+    // apart from a slow tick that notices the game is over.
+    let paused = s.cfg.game_pause_widgets && sys::game_on();
+    let tick = if paused { Duration::from_secs(5) } else { Duration::from_secs(1) };
     let mut subs = vec![
-        iced::time::every(Duration::from_secs(1)).map(|_| Msg::Tick),
+        iced::time::every(tick).map(|_| Msg::Tick),
         iced::time::every(Duration::from_millis(250)).map(|_| Msg::Watch),
         // Always listening: a drag starts by turning the surface full-screen,
         // and the resize or the release may come before a drag-only listener
@@ -944,7 +951,7 @@ fn subscription(s: &Widgets) -> Subscription<Msg> {
         }));
     }
     // The record only turns while music plays.
-    if s.track.as_ref().is_some_and(|t| t.playing) && s.cfg.animations {
+    if !paused && s.track.as_ref().is_some_and(|t| t.playing) && s.cfg.animations {
         subs.push(iced::time::every(Duration::from_millis(50)).map(|_| Msg::Frame));
     }
     Subscription::batch(subs)

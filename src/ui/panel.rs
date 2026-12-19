@@ -17,6 +17,7 @@ struct Panel {
     ssid: Option<String>,
     bt: Option<bool>,
     night: bool,
+    game: bool,
     volume: Option<(u8, bool)>,
     brightness: Option<u8>,
     profile: Option<String>,
@@ -35,6 +36,7 @@ enum Msg {
     Wifi,
     Bt,
     Night,
+    Game,
     Mute,
     Volume(u8),
     Brightness(u8),
@@ -54,6 +56,7 @@ impl Panel {
         let s = Panel {
             p: Palette::from_config(&cfg),
             night: cfg.night_light,
+            game: sys::game_on(),
             cfg,
             wifi: None,
             ssid: None,
@@ -91,6 +94,9 @@ impl Panel {
             self.bt = st.bt;
         }
         self.night = st.night;
+        if self.fresh("game") {
+            self.game = st.game;
+        }
         if self.fresh("volume") {
             self.volume = st.volume;
         }
@@ -112,6 +118,7 @@ pub struct State {
     ssid: Option<String>,
     bt: Option<bool>,
     night: bool,
+    game: bool,
     volume: Option<(u8, bool)>,
     brightness: Option<u8>,
     profile: Option<String>,
@@ -133,6 +140,7 @@ fn read_state() -> Task<Msg> {
             let clips = sc.spawn(|| sys::clipboard(4));
             State {
                 night: sys::night_on(),
+                game: sys::game_on(),
                 notes: crate::notify::history(),
                 wifi: wifi.join().ok().flatten(),
                 ssid: ssid.join().ok().flatten(),
@@ -171,6 +179,13 @@ fn update(s: &mut Panel, m: Msg) -> Task<Msg> {
         Msg::Night => {
             s.night = !s.night;
             sys::set_night(s.night);
+        }
+        Msg::Game => {
+            s.game = !s.game;
+            // On by hand stays on; off also lets a full-screen game turn it
+            // back on by itself (when that is allowed in Settings).
+            Config::set("game_mode", s.game);
+            s.hold("game");
         }
         Msg::Mute => {
             sys::toggle_mute();
@@ -292,6 +307,7 @@ fn view(s: &Panel) -> Element<'_, Msg> {
         tile(p, super::icon::WIFI, "Wi-Fi", wifi_sub, s.wifi == Some(true), Msg::Wifi),
         tile(p, super::icon::BT, "Bluetooth", onoff(s.bt), s.bt == Some(true), Msg::Bt),
         tile(p, super::icon::MOON, "Night", onoff(Some(s.night)), s.night, Msg::Night),
+        tile(p, super::icon::GAME, "Game", onoff(Some(s.game)), s.game, Msg::Game),
         tile(p, super::icon::SOUND, "Sound", if muted { "Muted".into() } else { "On".into() }, !muted && s.volume.is_some(), Msg::Mute),
     ]
     .spacing(8);

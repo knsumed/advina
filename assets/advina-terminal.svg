@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 736 736" width="128" height="128">
+  <!-- The Terminal: a prompt on a rounded screen. -->
+  <rect width="736" height="736" rx="168" fill="#8A6A55"/>
+  <rect x="34" y="34" width="668" height="668" rx="140" fill="#24252F"/>
+  <path d="M150 200L250 256L150 312" fill="none" stroke="#E9B896" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M290 370H410" stroke="#E9B896" stroke-width="40" stroke-linecap="round"/>
+</svg>
