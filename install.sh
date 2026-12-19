@@ -201,21 +201,30 @@ enable_services() {
     return 0
 }
 
-# On a KDE machine that starts on SDDM, the advina login screen takes over
-# (through greetd), once: SDDM stays installed, and KDE can still be chosen
-# on the advina login screen. advina-use-greeter --undo goes back to SDDM,
+# On a KDE machine that starts on SDDM or the Plasma Login Manager, the advina login screen takes over
+# (through greetd), once: it stays installed, and KDE can still be chosen
+# on the advina login screen. advina-use-greeter --undo goes back,
 # and is then left alone at later updates. ADVINA_KEEP_LOGIN=1 skips it.
 use_advina_login() {
     local done_file=/var/lib/advina/login-switched dm
     [ "${ADVINA_KEEP_LOGIN:-0}" = "1" ] && return 0
     [ -e "$done_file" ] && return 0
     dm="$(systemctl show -p Id --value display-manager.service 2>/dev/null || true)"
-    [ "$dm" = "sddm.service" ] || return 0
+    case "$dm" in
+        # KDE's login screens: SDDM, and the newer Plasma Login Manager.
+        sddm.service | plasmalogin.service | plasma-login*.service | plasmalogin*.service) ;;
+        greetd.service | "") return 0 ;;
+        *)
+            echo "Login screen: keeping ${dm%.service} (run advina-use-greeter to switch)"
+            return 0
+            ;;
+    esac
     if ! command -v plasmashell >/dev/null 2>&1 && ! command -v startplasma-wayland >/dev/null 2>&1 &&
         ! ls /usr/share/wayland-sessions/plasma*.desktop /usr/share/xsessions/plasma*.desktop >/dev/null 2>&1; then
+        echo "Login screen: keeping ${dm%.service} (run advina-use-greeter to switch)"
         return 0
     fi
-    step "Login screen: KDE with SDDM found, switching to the advina login screen"
+    step "Login screen: KDE's (${dm%.service}) found, switching to the advina login screen"
     case "$1" in
         arch) $SUDO pacman -S --needed --noconfirm greetd >/dev/null ;;
         fedora) $SUDO dnf install -y greetd >/dev/null ;;
