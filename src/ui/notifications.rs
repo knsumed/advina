@@ -115,7 +115,7 @@ fn update(s: &mut Popups, m: Msg) -> Task<Msg> {
         Msg::Event(Event::Notify(note)) => {
             notify::remember(&note);
             s.cfg = Config::load();
-            if s.cfg.do_not_disturb && note.urgency < 2 {
+            if (s.cfg.do_not_disturb || !s.cfg.notifications) && note.urgency < 2 {
                 return Task::none();
             }
             if s.shown.is_empty() {

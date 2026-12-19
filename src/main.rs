@@ -25,6 +25,7 @@ mod greetd;
 mod notify;
 mod pam;
 mod sys;
+mod sysadmin;
 mod theme;
 mod ui;
 

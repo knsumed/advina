@@ -171,6 +171,11 @@ impl Widgets {
     /// place was changed in Settings.
     fn refresh_weather(&mut self) -> Task<Msg> {
         let place = self.cfg.weather_place.clone();
+        let may_locate = self.cfg.location;
+        if place.trim().is_empty() && !may_locate {
+            self.weather = None;
+            return Task::none();
+        }
         let stale = match &self.weather {
             None => true,
             Some(w) => chrono::Utc::now().timestamp() - w.at > 30 * 60 || w.asked != place,
@@ -179,7 +184,7 @@ impl Widgets {
             return Task::none();
         }
         self.weather_busy = true;
-        Task::perform(blocking(move || data::fetch_weather(&place)), |w| Msg::Weather(w.flatten()))
+        Task::perform(blocking(move || data::fetch_weather(&place, may_locate)), |w| Msg::Weather(w.flatten()))
     }
 
     fn refresh_lyrics(&mut self) -> Task<Msg> {
@@ -486,7 +491,13 @@ fn music(s: &Widgets) -> Element<'_, Msg> {
 fn weather(s: &Widgets) -> Element<'_, Msg> {
     let p = s.p;
     let Some(w) = &s.weather else {
-        let msg = if s.weather_busy { "Looking at the sky…" } else { "No weather yet. It shows once the computer is online." };
+        let msg = if s.weather_busy {
+            "Looking at the sky…"
+        } else if !s.cfg.location && s.cfg.weather_place.trim().is_empty() {
+            "Location is off. Type your town in Settings › Desktop."
+        } else {
+            "No weather yet. It shows once the computer is online."
+        };
         return card(p, container(column![icon(CLOUD, p.muted, 34.0), text(msg).size(12).color(p.muted).align_x(Alignment::Center)].spacing(8).align_x(Alignment::Center)).center(Length::Fill), [14.0; 4]);
     };
     let deg = |t: f32| format!("{}°", t.round() as i32);

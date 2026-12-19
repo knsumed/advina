@@ -1,0 +1,154 @@
+#!/bin/sh
+# System changes asked for in advina Settings. Settings opens a terminal with
+# this script, which says what it does and asks for your password (sudo).
+#   advina-admin autologin on USER | off
+#   advina-admin firewall on | off
+#   advina-admin ntp on | off
+#   advina-admin timezone Europe/Paris
+#   advina-admin locale fr_FR.UTF-8
+#   advina-admin adduser LOGIN "Full Name"
+#   advina-admin fullname LOGIN "Full Name"
+
+done_wait() {
+    echo
+    printf 'Press Enter to close. '
+    read -r _ || true
+}
+
+if [ "$1" = --child ]; then
+    shift
+elif [ "$(id -u)" -ne 0 ]; then
+    echo "advina Settings needs your password for this change."
+    sudo "$0" --child "$@"
+    status=$?
+    [ $status -eq 0 ] || echo "Nothing was changed (error $status)."
+    done_wait
+    exit $status
+elif [ -t 0 ]; then
+    # Already root: still leave the message on screen.
+    trap done_wait EXIT
+fi
+set -e
+
+# Set `key = value` in [section] of an INI/TOML-like file, adding what is missing.
+ini_set() { # file section key value
+    tmp="$(mktemp)"
+    awk -v sec="[$2]" -v key="$3" -v val="$4" '
+        function out() { print key "=" val; done = 1 }
+        /^\[/ { if (insec && !done) out(); insec = ($0 == sec); print; next }
+        insec && $0 ~ "^[ \t]*" key "[ \t]*=" { if (!done) out(); next }
+        { print }
+        END { if (!done) { if (!insec) print "\n" sec; out() } }
+    ' "$1" >"$tmp" 2>/dev/null || true
+    cat "$tmp" >"$1"
+    rm -f "$tmp"
+}
+
+autologin() {
+    user="$2"
+    found=0
+    # greetd (the advina login screen)
+    if [ -f /etc/greetd/config.toml ]; then
+        found=1
+        tmp="$(mktemp)"
+        awk '/^\[/ { skip = ($0 == "[initial_session]") } !skip { print }' /etc/greetd/config.toml >"$tmp"
+        if [ "$1" = on ]; then
+            session="$(command -v advina-session || echo /usr/bin/advina-session)"
+            printf '\n[initial_session]\ncommand = "%s"\nuser = "%s"\n' "$session" "$user" >>"$tmp"
+        fi
+        cat "$tmp" >/etc/greetd/config.toml
+        rm -f "$tmp"
+        echo "greetd: automatic login $1"
+    fi
+    # SDDM
+    if command -v sddm >/dev/null 2>&1; then
+        found=1
+        mkdir -p /etc/sddm.conf.d
+        if [ "$1" = on ]; then
+            printf '[Autologin]\nUser=%s\nSession=advina\n' "$user" >/etc/sddm.conf.d/advina-autologin.conf
+        else
+            rm -f /etc/sddm.conf.d/advina-autologin.conf
+        fi
+        echo "SDDM: automatic login $1"
+    fi
+    # LightDM
+    if [ -f /etc/lightdm/lightdm.conf ]; then
+        found=1
+        if [ "$1" = on ]; then
+            ini_set /etc/lightdm/lightdm.conf "Seat:*" autologin-user "$user"
+            ini_set /etc/lightdm/lightdm.conf "Seat:*" autologin-session advina
+        else
+            sed -i '/^autologin-user=/d; /^autologin-session=advina/d' /etc/lightdm/lightdm.conf
+        fi
+        echo "LightDM: automatic login $1"
+    fi
+    # GDM
+    for f in /etc/gdm3/custom.conf /etc/gdm/custom.conf; do
+        [ -f "$f" ] || continue
+        found=1
+        if [ "$1" = on ]; then
+            ini_set "$f" daemon AutomaticLoginEnable True
+            ini_set "$f" daemon AutomaticLogin "$user"
+        else
+            ini_set "$f" daemon AutomaticLoginEnable False
+        fi
+        echo "GDM: automatic login $1"
+    done
+    [ $found -eq 1 ] || { echo "No login screen found (greetd, SDDM, LightDM or GDM)."; exit 1; }
+}
+
+firewall() {
+    if command -v ufw >/dev/null 2>&1; then
+        if [ "$1" = on ]; then ufw --force enable; else ufw disable; fi
+    elif command -v firewall-cmd >/dev/null 2>&1; then
+        if [ "$1" = on ]; then systemctl enable --now firewalld; else systemctl disable --now firewalld; fi
+    else
+        echo "No firewall installed. Install ufw (Debian, Ubuntu, Arch) or firewalld (Fedora)."
+        exit 1
+    fi
+}
+
+case "$1" in
+    autologin)
+        [ "$2" = on ] && [ -z "$3" ] && { echo "Which user?"; exit 2; }
+        echo "Automatic login: $2 ${3:-}"
+        autologin "$2" "$3"
+        ;;
+    firewall)
+        echo "Firewall: $2"
+        firewall "$2"
+        ;;
+    ntp)
+        echo "Automatic time: $2"
+        if [ "$2" = on ]; then timedatectl set-ntp true; else timedatectl set-ntp false; fi
+        ;;
+    timezone)
+        echo "Time zone: $2"
+        timedatectl set-timezone "$2"
+        ;;
+    locale)
+        echo "Language: $2 (used after the next login)"
+        if command -v locale-gen >/dev/null 2>&1 && [ -f /etc/locale.gen ]; then
+            sed -i "s/^# *\($2\)/\1/" /etc/locale.gen
+            locale-gen >/dev/null
+        fi
+        localectl set-locale "LANG=$2"
+        ;;
+    adduser)
+        login="$2"
+        case "$login" in ''|*[!a-z0-9_-]*|[0-9-]*) echo "A user name uses small letters, digits, - and _."; exit 2 ;; esac
+        echo "New user: $login (${3:-no full name})"
+        useradd -m -c "${3:-}" "$login"
+        echo "Choose a password for $login:"
+        passwd "$login"
+        ;;
+    fullname)
+        echo "Name of $2: $3"
+        usermod -c "$3" "$2"
+        ;;
+    *)
+        echo "usage: advina-admin autologin|firewall|ntp|timezone|locale|adduser|fullname ..."
+        exit 2
+        ;;
+esac
+echo "Done."

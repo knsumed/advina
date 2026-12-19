@@ -33,6 +33,9 @@ struct Lock {
     power_open: bool,
     wallpaper: Option<image::Handle>,
     track: Option<sys::Track>,
+    /// Notifications that came while locked (newest first).
+    notes: Vec<crate::notify::Note>,
+    locked_at: i64,
 }
 
 #[to_session_message]
@@ -74,6 +77,8 @@ fn boot() -> (Lock, Task<Msg>) {
         power_open: false,
         wallpaper: None,
         track: sys::track(),
+        notes: Vec::new(),
+        locked_at: chrono::Local::now().timestamp(),
     };
     let wallpaper = Task::perform(
         async move {
@@ -136,6 +141,10 @@ fn update(s: &mut Lock, m: Msg) -> Task<Msg> {
         Msg::Tick => {
             s.now = chrono::Local::now();
             s.track = sys::track();
+            if s.cfg.lock_notifications {
+                let since = s.locked_at;
+                s.notes = crate::notify::history().into_iter().filter(|n| n.time >= since).take(3).collect();
+            }
             // The screens appear one by one: keep the field focused at first.
             if s.started.elapsed() < Duration::from_secs(4) {
                 return iced::widget::operation::focus(input_id());
@@ -274,6 +283,33 @@ fn music(s: &Lock) -> Element<'_, Msg> {
     .into()
 }
 
+/// What arrived while locked: app and title only, never the text.
+fn notes(s: &Lock) -> Element<'_, Msg> {
+    let p = s.p;
+    if s.notes.is_empty() {
+        return Space::new().into();
+    }
+    let now = chrono::Local::now().timestamp();
+    column(s.notes.iter().map(|n| {
+        let app = if n.app.is_empty() { "Notification".to_string() } else { n.app.clone() };
+        container(
+            row![
+                super::badge(34.0, p.s2, 9, 0.12, icon(super::icon::BELL, p.accent, 16.0).into()),
+                column![text(app).size(12).color(p.muted), text(n.summary.clone()).size(14).color(p.text)].spacing(1).width(Length::Fill),
+                text(crate::notify::when(n.time, now, s.cfg.clock_24h)).size(11).color(p.muted),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+        )
+        .padding([8, 14])
+        .width(460)
+        .style(super::card(Color { a: 0.82, ..p.s1 }, 22.0))
+        .into()
+    }))
+    .spacing(6)
+    .into()
+}
+
 fn power(s: &Lock) -> Element<'_, Msg> {
     let p = s.p;
     let toggle = button(container(icon(super::icon::POWER, p.text, 20.0)).center(48))
@@ -302,8 +338,10 @@ fn view(s: &Lock, _window: iced::window::Id) -> Element<'_, Msg> {
         Space::new().height(Length::Fill),
         middle,
         Space::new().height(Length::Fill),
+        container(notes(s)).center_x(Length::Fill),
         container(music(s)).center_x(Length::Fill),
     ]
+    .spacing(12)
     .padding(36)
     .align_x(Alignment::Center);
     let corner = container(power(s)).align_right(Length::Fill).align_bottom(Length::Fill).padding(36);

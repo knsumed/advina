@@ -17,6 +17,7 @@ struct Config {
     scale: f64,
     super_action: String,
     sleep_after: u32,
+    lock_after: u32,
 }
 
 impl Default for Config {
@@ -34,6 +35,7 @@ impl Default for Config {
             scale: 0.0,
             super_action: "search".into(),
             sleep_after: 0,
+            lock_after: 5,
         }
     }
 }
@@ -71,6 +73,8 @@ pub struct Theme {
     pub super_action: String,
     /// Minutes without input before the computer sleeps (0: never).
     pub sleep_after: u32,
+    /// Minutes without input before the screen locks (0: never).
+    pub lock_after: u32,
 }
 
 fn hex(s: &str) -> Rgba {
@@ -132,6 +136,7 @@ impl Theme {
             scale: if (0.5..=4.0).contains(&cfg.scale) { cfg.scale } else { 0.0 },
             super_action: cfg.super_action,
             sleep_after: cfg.sleep_after,
+            lock_after: cfg.lock_after,
         }
     }
 

@@ -44,35 +44,11 @@ Ensuite : déconnexion, choisir **advina** sur l'écran de connexion, reconnexio
 | `ADVINA_PREFIX=/usr` | Dossier d'installation (défaut `/usr/local`) |
 | `ADVINA_BRANCH=main` | Branche à installer |
 
-### Avec le gestionnaire de paquets
+Pour l'instant advina s'installe seulement ainsi (curl ou git clone). Les
+paquets apt / dnf / pacman viendront plus tard (les recettes sont déjà dans
+`packaging/`).
 
-Debian / Ubuntu :
-
-```sh
-curl -fsSL https://knsumed.github.io/advina/advina.gpg | sudo tee /usr/share/keyrings/advina.gpg >/dev/null
-echo "deb [signed-by=/usr/share/keyrings/advina.gpg] https://knsumed.github.io/advina/deb stable main" | sudo tee /etc/apt/sources.list.d/advina.list
-sudo apt update && sudo apt install advina
-```
-
-Fedora :
-
-```sh
-sudo curl -fsSLo /etc/yum.repos.d/advina.repo https://knsumed.github.io/advina/rpm/advina.repo
-sudo dnf install advina
-```
-
-Arch : ajouter à `/etc/pacman.conf`
-
-```ini
-[advina]
-SigLevel = Optional TrustAll
-Server = https://knsumed.github.io/advina/arch/$arch
-```
-
-puis `sudo pacman -Sy advina`.
-
-Les dépôts sont construits par `.github/workflows/release.yml` à chaque tag
-`v*`.
+Mettre à jour : relancer la même commande (ou `git pull && ./install.sh`).
 
 ## Raccourcis
 
@@ -284,7 +260,21 @@ le fond change en fondu dès qu'on clique.
 
 ## Réglages
 
-`~/.config/advina/config.toml` :
+`advina settings` (Super+H) : 13 pages comme dans la maquette, à savoir
+Apparence, Écran, Son, Connexions, Barre, Bureau (animations, widgets, ville
+de la météo), Notifications (bulles, Ne pas déranger, sur l'écran de
+verrouillage, historique), Clavier et souris, Date et langue (heure
+automatique, fuseau horaire, langue), Confidentialité et sécurité
+(verrouiller après, localisation, caméra et micro, pare-feu), Utilisateurs
+(nom, mot de passe, connexion automatique, autres utilisateurs), Énergie et
+À propos.
+
+Ce qui touche tout l'ordinateur passe par `advina-admin` dans un terminal,
+qui dit ce qu'il fait et demande le mot de passe (sudo) : connexion
+automatique (greetd, SDDM, LightDM ou GDM), pare-feu (ufw ou firewalld),
+heure, fuseau, langue, ajout d'utilisateurs.
+
+Tout est aussi dans `~/.config/advina/config.toml` :
 
 ```toml
 accent = "peach"      # peach, sky, mint, lilac, rose, butter
@@ -292,6 +282,11 @@ background = "brown"  # brown, slate, forest, plum, wine, graphite
 font = "Outfit"
 clock_24h = true
 wallpaper = "advina"  # ou haze, ember…, ou le chemin d'une image
+widgets = true
+weather_place = ""    # vide : trouvée depuis la connexion
+lock_after = 5        # minutes sans utilisation (0 : jamais)
+notifications = true
+do_not_disturb = false
 ```
 
 ## Ce qui marche / ce qui manque

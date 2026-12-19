@@ -422,3 +422,10 @@ pub fn account() -> (String, String) {
         .unwrap_or_else(|| login.clone());
     (login, full)
 }
+
+/// Whether a program is installed (found in PATH).
+pub fn has(program: &str) -> bool {
+    std::env::var_os("PATH")
+        .map(|paths| std::env::split_paths(&paths).any(|d| d.join(program).is_file()))
+        .unwrap_or(false)
+}

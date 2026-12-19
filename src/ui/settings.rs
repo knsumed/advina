@@ -26,18 +26,24 @@ enum Section {
     Time,
     Users,
     About,
+    Desktop,
+    Notifications,
+    Privacy,
 }
 
-const SECTIONS: [(Section, &str, &str); 10] = [
+const SECTIONS: [(Section, &str, &str); 13] = [
     (Section::Appearance, "Appearance", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 3v18"),
-    (Section::Panel, "Panel", "M5 4h14a2 2 0 0 1 2 2v3H3V6a2 2 0 0 1 2-2zM3 13h18M3 17h12"),
     (Section::Display, "Display", "M6 4h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM8 21h8M12 17v4"),
     (Section::Sound, "Sound", "M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"),
     (Section::Connections, "Connections", "M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"),
+    (Section::Panel, "Panel", "M5 4h14a2 2 0 0 1 2 2v3H3V6a2 2 0 0 1 2-2zM3 13h18M3 17h12"),
+    (Section::Desktop, "Desktop", "M4 5h16v11H4zM9 20h6M12 16v4"),
+    (Section::Notifications, "Notifications", "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20.5a2 2 0 0 0 4 0"),
     (Section::Keyboard, "Keyboard & mouse", "M4 7h16a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM7 11h.01M11 11h.01M15 11h.01M8 14h8"),
-    (Section::Power, "Power", "M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"),
-    (Section::Time, "Date & time", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3 2"),
+    (Section::Time, "Date & language", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3 2"),
+    (Section::Privacy, "Privacy & security", "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"),
     (Section::Users, "Users", "M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM4 21a8 8 0 0 1 16 0"),
+    (Section::Power, "Power", "M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"),
     (Section::About, "About", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 11v5M12 7.5h.01"),
 ];
 
@@ -87,6 +93,53 @@ struct Settings {
     screens: super::screens::Screens,
     /// The weather town while it is being typed.
     place: String,
+    /// Whole-computer settings, read when their page is open.
+    facts: Facts,
+    /// Your full name while it is being edited.
+    full_name: Option<String>,
+    new_login: String,
+    new_full: String,
+    ticks: u32,
+}
+
+/// What the system pages show (read without a password).
+#[derive(Default)]
+struct Facts {
+    autologin: Option<bool>,
+    firewall: Option<bool>,
+    ntp: Option<bool>,
+    zone: String,
+    zones: Vec<String>,
+    locale: String,
+    locales: Vec<String>,
+    users: Vec<(String, String)>,
+    notes: usize,
+}
+
+impl Facts {
+    fn read(&mut self, sec: Section) {
+        use crate::sysadmin as a;
+        match sec {
+            Section::Time => {
+                self.ntp = a::ntp();
+                self.zone = a::timezone();
+                self.locale = a::locale();
+                if self.zones.is_empty() {
+                    self.zones = a::timezones();
+                }
+                if self.locales.is_empty() {
+                    self.locales = a::locales();
+                }
+            }
+            Section::Privacy => self.firewall = a::firewall(),
+            Section::Users => {
+                self.autologin = a::autologin();
+                self.users = a::users();
+            }
+            Section::Notifications => self.notes = crate::notify::history().len(),
+            _ => {}
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -117,6 +170,17 @@ enum Msg {
     Widgets(bool),
     Place(String),
     PlaceDone,
+    /// Run advina-admin with these words (in a terminal, with sudo).
+    Admin(Vec<String>),
+    CameraMic(bool),
+    LockNow,
+    ClearNotes,
+    EditName,
+    NameInput(String),
+    NameSave,
+    NewLogin(String),
+    NewFull(String),
+    AddUser,
     Tick,
 }
 
@@ -196,6 +260,11 @@ impl Settings {
             about: about(),
             screens: super::screens::Screens::load(),
             place: String::new(),
+            facts: Facts::default(),
+            full_name: None,
+            new_login: String::new(),
+            new_full: String::new(),
+            ticks: 0,
         };
         s.place = s.cfg.weather_place.clone();
         s.refresh();
@@ -230,6 +299,7 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
     match m {
         Msg::Section(sec) => {
             s.section = sec;
+            s.facts.read(sec);
             if sec == Section::Connections && s.wifi == Some(true) {
                 s.networks = sys::wifi_networks();
             }
@@ -317,9 +387,44 @@ fn update(s: &mut Settings, m: Msg) -> Task<Msg> {
                 sys::spawn(&sys::self_exe(), &["widgets"]);
             }
         }
+        Msg::Admin(words) => {
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            crate::sysadmin::admin(&words);
+        }
+        Msg::CameraMic(on) => {
+            s.set("camera_mic", Val::Bool(on));
+            crate::sysadmin::set_camera_mic(on);
+        }
+        Msg::LockNow => sys::spawn(&sys::self_exe(), &["lock"]),
+        Msg::ClearNotes => {
+            crate::notify::clear_history();
+            s.facts.notes = 0;
+        }
+        Msg::EditName => s.full_name = Some(sys::account().1),
+        Msg::NameInput(v) => s.full_name = Some(v),
+        Msg::NameSave => {
+            if let Some(name) = s.full_name.take() {
+                let login = sys::account().0;
+                crate::sysadmin::admin(&["fullname", &login, name.trim()]);
+            }
+        }
+        Msg::NewLogin(v) => s.new_login = v.trim().to_lowercase(),
+        Msg::NewFull(v) => s.new_full = v,
+        Msg::AddUser => {
+            if crate::sysadmin::valid_login(&s.new_login) {
+                crate::sysadmin::admin(&["adduser", &s.new_login, s.new_full.trim()]);
+                s.new_login.clear();
+                s.new_full.clear();
+            }
+        }
         Msg::Place(v) => s.place = v,
         Msg::PlaceDone => s.set("weather_place", Val::Str(s.place.trim().to_string())),
         Msg::Tick => {
+            // Pages showing system settings follow changes made in the terminal.
+            s.ticks += 1;
+            if s.ticks % 2 == 0 {
+                s.facts.read(s.section);
+            }
             s.screens.update(super::screens::DMsg::Tick);
             s.refresh();
             // Changes made elsewhere (the picker, the file) show up here too.
@@ -472,14 +577,7 @@ fn appearance(s: &Settings) -> Element<'_, Msg> {
             line(p, "Background colour", None, backgrounds.spacing(2).into()),
         ]),
         group(p, "Wallpaper", vec![grid.into(), row![Space::new().width(Length::Fill), more].padding([8, 0]).into()]),
-        group(p, "Text and motion", vec![
-            line(p, "Font", Some("Used after the next login".into()), font.into()),
-            line(p, "Animations", Some("Windows and wallpapers fade in".into()), switch(p, s.cfg.animations, |b| Msg::Set("animations", Val::Bool(b)))),
-        ]),
-        group(p, "Desktop", vec![
-            line(p, "Widgets", Some("System usage, music, weather and lyrics on the desktop".into()), switch(p, s.cfg.widgets, Msg::Widgets)),
-            line(p, "Weather town", Some("Leave empty to find it from your internet connection".into()), place_input(s)),
-        ]),
+        group(p, "Text", vec![line(p, "Font", Some("Used after the next login".into()), font.into())]),
     ]
     .spacing(22)
     .into()
@@ -685,42 +783,206 @@ fn power(s: &Settings) -> Element<'_, Msg> {
     column![title(p, "Power"), group(p, "Energy", rows)].spacing(22).into()
 }
 
-fn users(_s: &Settings) -> Element<'_, Msg> {
-    let p = _s.p;
-    let login = std::env::var("USER").ok().filter(|u| !u.is_empty()).or_else(|| read("id", &["-un"])).unwrap_or_default();
-    // Full name from the account database (the GECOS field).
-    let full = read("getent", &["passwd", &login])
-        .and_then(|l| l.split(':').nth(4).map(|g| g.split(',').next().unwrap_or("").to_string()))
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| login.clone());
+fn field<'a>(p: Palette, hint: &'a str, value: &str, width: f32, msg: impl Fn(String) -> Msg + 'a) -> iced::widget::TextInput<'a, Msg> {
+    text_input(hint, value).on_input(msg).size(14).padding([8, 14]).width(width).style(move |_, _| text_input::Style {
+        background: Background::Color(p.s0),
+        border: Border { radius: 16.0.into(), width: 1.0, color: p.s3 },
+        icon: p.muted,
+        placeholder: p.muted,
+        value: p.text,
+        selection: Color { a: 0.5, ..p.accent },
+    })
+}
+
+fn small_button<'a>(p: Palette, label: &'a str, on: bool, msg: Option<Msg>) -> Element<'a, Msg> {
+    let b = button(text(label).size(13)).padding([8, 14]).style(pill(p, on, p.s2, 16.0));
+    match msg {
+        Some(m) => b.on_press(m).into(),
+        None => b.into(),
+    }
+}
+
+fn admin(words: &[&str]) -> Msg {
+    Msg::Admin(words.iter().map(|w| w.to_string()).collect())
+}
+
+/// The hint under a setting that changes the whole computer.
+fn needs_password(extra: &str) -> Option<String> {
+    Some(if extra.is_empty() { "Asks for your password".into() } else { format!("{extra} · asks for your password") })
+}
+
+fn users(s: &Settings) -> Element<'_, Msg> {
+    let p = s.p;
+    let (login, full) = sys::account();
     let groups = read("id", &["-Gn"]).unwrap_or_default();
-    let admin = login == "root" || groups.split_whitespace().any(|g| g == "wheel" || g == "sudo" || g == "admin");
+    let admin_user = login == "root" || groups.split_whitespace().any(|g| g == "wheel" || g == "sudo" || g == "admin");
     let initial = full.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
     let avatar = super::badge(72.0, p.accent, 9, 0.12, text(initial).size(30).color(p.s1).into());
-    let password = button(text("Change…").size(13)).padding([8, 14]).style(pill(p, false, p.s2, 16.0)).on_press(Msg::Password);
-    column![
-        title(p, "Users"),
-        row![avatar, column![text(full).size(22).color(p.text), text(if admin { "Administrator" } else { "Standard user" }).size(13).color(p.muted)].spacing(4)]
-            .spacing(18)
+    let name: Element<Msg> = match &s.full_name {
+        Some(v) => row![
+            field(p, "Your name", v, 220.0, Msg::NameInput).on_submit(Msg::NameSave),
+            small_button(p, "Save", true, Some(Msg::NameSave)),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into(),
+        None => column![text(full.clone()).size(22).color(p.text), text(if admin_user { "Administrator" } else { "Standard user" }).size(13).color(p.muted)].spacing(4).into(),
+    };
+    let header = row![avatar, column![name].width(Length::Fill), small_button(p, "Edit", false, s.full_name.is_none().then_some(Msg::EditName))]
+        .spacing(18)
+        .align_y(Alignment::Center);
+
+    let mut account = vec![
+        line(p, "User name", None, text(login.clone()).size(14).color(p.muted).into()),
+        line(p, "Password", Some("Opens a terminal to change it".into()), small_button(p, "Change…", false, Some(Msg::Password))),
+    ];
+    account.push(match s.facts.autologin {
+        Some(on) => {
+            let l = login.clone();
+            line(p, "Automatic login", needs_password("Skip the login screen"), switch(p, on, move |b| if b { admin(&["autologin", "on", &l]) } else { admin(&["autologin", "off"]) }))
+        }
+        None => line(p, "Automatic login", Some("No login screen found to set it on".into()), Space::new().into()),
+    });
+
+    let mut others: Vec<Element<Msg>> = s
+        .facts
+        .users
+        .iter()
+        .filter(|(l, _)| *l != login)
+        .map(|(l, f)| {
+            let shown = if f.is_empty() { l.clone() } else { f.clone() };
+            let letter = shown.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+            row![
+                super::badge(36.0, p.s2, 9, 0.12, text(letter).size(15).color(p.accent).into()),
+                column![text(shown).size(15).color(p.text), text(l.clone()).size(12).color(p.muted)].spacing(1),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .into()
+        })
+        .collect();
+    if others.is_empty() {
+        others.push(text("Nobody else uses this computer yet.").size(13).color(p.muted).into());
+    }
+    let ok = crate::sysadmin::valid_login(&s.new_login);
+    let hint = if s.new_login.is_empty() || ok { "Small letters, digits, - and _" } else { "Use small letters, digits, - and _ (not first)" };
+    others.push(
+        column![
+            row![
+                field(p, "Full name", &s.new_full, 200.0, Msg::NewFull),
+                field(p, "user name", &s.new_login, 150.0, Msg::NewLogin).on_submit(Msg::AddUser),
+                small_button(p, "Add user", true, ok.then_some(Msg::AddUser)),
+            ]
+            .spacing(8)
             .align_y(Alignment::Center),
-        group(p, "Your account", vec![
-            line(p, "User name", None, text(login).size(14).color(p.muted).into()),
-            line(p, "Password", Some("Opens a terminal to change it".into()), password.into()),
-        ]),
+            text(format!("{hint} · asks for your password, then theirs")).size(12).color(p.muted),
+        ]
+        .spacing(6)
+        .padding([8, 0])
+        .into(),
+    );
+    column![title(p, "Users"), header, group(p, "Your account", account), group(p, "Other users", others)].spacing(22).into()
+}
+
+fn time(s: &Settings) -> Element<'_, Msg> {
+    let p = s.p;
+    let f = &s.facts;
+    let mut clock = vec![];
+    clock.push(match f.ntp {
+        Some(on) => line(p, "Automatic time", needs_password("From the internet"), switch(p, on, |b| admin(&["ntp", if b { "on" } else { "off" }]))),
+        None => line(p, "Automatic time", Some("timedatectl is not available".into()), Space::new().into()),
+    });
+    clock.push(line(p, "24-hour clock", None, switch(p, s.cfg.clock_24h, |b| Msg::Set("clock_24h", Val::Bool(b)))));
+    let zone: Element<Msg> = if f.zones.is_empty() {
+        text(f.zone.clone()).size(14).color(p.muted).into()
+    } else {
+        pick_list(f.zones.clone(), Some(f.zone.clone()), |z| admin(&["timezone", &z])).text_size(14).width(240).into()
+    };
+    clock.push(line(p, "Time zone", needs_password(""), zone));
+    let lang: Element<Msg> = if f.locales.is_empty() {
+        text(f.locale.clone()).size(14).color(p.muted).into()
+    } else {
+        pick_list(f.locales.clone(), Some(f.locale.clone()), |l| admin(&["locale", &l])).text_size(14).width(240).into()
+    };
+    column![
+        title(p, "Date & language"),
+        group(p, "Clock", clock),
+        group(p, "Language", vec![line(p, "Language", needs_password("Used after the next login"), lang)]),
     ]
     .spacing(22)
     .into()
 }
 
-fn time(s: &Settings) -> Element<'_, Msg> {
+fn desktop(s: &Settings) -> Element<'_, Msg> {
     let p = s.p;
-    let zone = read("timedatectl", &["show", "-p", "Timezone", "--value"]).unwrap_or_else(|| "Unknown".into());
     column![
-        title(p, "Date & time"),
-        group(p, "Clock", vec![
-            line(p, "24-hour clock", None, switch(p, s.cfg.clock_24h, |b| Msg::Set("clock_24h", Val::Bool(b)))),
-            line(p, "Time zone", Some(zone), Space::new().into()),
+        title(p, "Desktop"),
+        group(p, "Motion", vec![line(p, "Animations", Some("Windows and wallpapers fade in, the record turns".into()), switch(p, s.cfg.animations, |b| Msg::Set("animations", Val::Bool(b))))]),
+        group(p, "Widgets", vec![
+            line(p, "Widgets", Some("System usage, music, weather and lyrics on the desktop".into()), switch(p, s.cfg.widgets, Msg::Widgets)),
+            line(
+                p,
+                "Weather town",
+                Some(if s.cfg.location { "Leave empty to find it from your internet connection".into() } else { "Location is off: type your town".into() }),
+                place_input(s),
+            ),
         ]),
+        group(p, "Wallpaper", vec![line(p, "Wallpapers", Some("Also Super + W, or right-click the desktop".into()), small_button(p, "Choose…", false, Some(Msg::Picker)))]),
+    ]
+    .spacing(22)
+    .into()
+}
+
+fn notifications(s: &Settings) -> Element<'_, Msg> {
+    let p = s.p;
+    let n = s.facts.notes;
+    let kept = match n {
+        0 => "Nothing kept".to_string(),
+        1 => "1 notification kept".to_string(),
+        n => format!("{n} notifications kept"),
+    };
+    column![
+        title(p, "Notifications"),
+        group(p, "Pop-ups", vec![
+            line(p, "Notifications", Some("Show pop-ups from apps".into()), switch(p, s.cfg.notifications, |b| Msg::Set("notifications", Val::Bool(b)))),
+            line(p, "Do not disturb", Some("Silence everything for now; urgent ones still show".into()), switch(p, s.cfg.do_not_disturb, |b| Msg::Set("do_not_disturb", Val::Bool(b)))),
+            line(p, "On the lock screen", Some("Show the app and title of new ones when locked".into()), switch(p, s.cfg.lock_notifications, |b| Msg::Set("lock_notifications", Val::Bool(b)))),
+        ]),
+        group(p, "History", vec![line(p, "In the quick panel", Some(kept), small_button(p, "Clear", false, (n > 0).then_some(Msg::ClearNotes)))]),
+    ]
+    .spacing(22)
+    .into()
+}
+
+fn privacy(s: &Settings) -> Element<'_, Msg> {
+    let p = s.p;
+    let lock = match s.cfg.lock_after {
+        0 => "0",
+        1 => "1",
+        2..=5 => "5",
+        6..=15 => "15",
+        _ => "30",
+    };
+    let firewall = match s.facts.firewall {
+        Some(on) => line(p, "Firewall", needs_password("Block unwanted connections"), switch(p, on, |b| admin(&["firewall", if b { "on" } else { "off" }]))),
+        None => line(p, "Firewall", Some("Install ufw (Debian, Ubuntu, Arch) or firewalld (Fedora)".into()), Space::new().into()),
+    };
+    column![
+        title(p, "Privacy & security"),
+        group(p, "Screen", vec![
+            line(
+                p,
+                "Lock screen after",
+                Some("Without keyboard or mouse use".into()),
+                segmented(p, &[("0", "Never"), ("1", "1 min"), ("5", "5 min"), ("15", "15 min"), ("30", "30 min")], lock, |v| Msg::Set("lock_after", Val::Int(v.parse().unwrap_or(0)))),
+            ),
+            line(p, "Lock now", Some("Also Super + L".into()), small_button(p, "Lock", false, Some(Msg::LockNow))),
+        ]),
+        group(p, "Apps", vec![
+            line(p, "Location", Some("The weather may find your town from your internet connection".into()), switch(p, s.cfg.location, |b| Msg::Set("location", Val::Bool(b)))),
+            line(p, "Camera & microphone", Some("Off mutes microphones and blocks the camera for Flatpak apps".into()), switch(p, s.cfg.camera_mic, Msg::CameraMic)),
+        ]),
+        group(p, "Network", vec![firewall]),
     ]
     .spacing(22)
     .into()
@@ -767,6 +1029,9 @@ fn view(s: &Settings) -> Element<'_, Msg> {
         Section::Power => power(s),
         Section::Time => time(s),
         Section::Users => users(s),
+        Section::Desktop => desktop(s),
+        Section::Notifications => notifications(s),
+        Section::Privacy => privacy(s),
         Section::About => about_page(s),
     };
     let page = container(scrollable(container(page).padding([24, 32]).max_width(720)).height(Length::Fill)).width(Length::Fill);

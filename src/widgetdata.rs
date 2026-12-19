@@ -243,7 +243,12 @@ pub fn cached_weather() -> Option<Weather> {
 }
 
 /// Fetch the forecast (blocking: call it on a thread).
-pub fn fetch_weather(place: &str) -> Option<Weather> {
+/// With `may_locate` false, nothing is looked up from the connection: a town
+/// typed in Settings is needed.
+pub fn fetch_weather(place: &str, may_locate: bool) -> Option<Weather> {
+    if place.trim().is_empty() && !may_locate {
+        return None;
+    }
     let (lat, lon, name) = locate(place)?;
     let url = format!(
         "https://api.open-meteo.com/v1/forecast?latitude={lat:.3}&longitude={lon:.3}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=3"

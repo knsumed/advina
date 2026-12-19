@@ -184,8 +184,9 @@ pub fn watch_config(handle: &smithay::reexports::calloop::LoopHandle<'static, Ca
         .expect("config watcher");
 }
 
-/// Put the computer to sleep after `sleep_after` idle minutes (checked every
-/// 30 seconds). A fullscreen window on top (a video, a game) keeps it awake.
+/// Lock the screen after `lock_after` idle minutes and put the computer to
+/// sleep after `sleep_after` (checked every 30 seconds). A fullscreen window
+/// on top (a video, a game) keeps it awake and unlocked.
 pub fn watch_idle(handle: &smithay::reexports::calloop::LoopHandle<'static, CalloopData>) {
     use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
     let every = std::time::Duration::from_secs(30);
@@ -194,6 +195,11 @@ pub fn watch_idle(handle: &smithay::reexports::calloop::LoopHandle<'static, Call
             let wm = &mut data.state;
             let minutes = wm.theme.sleep_after;
             let fullscreen = wm.space.elements().last().map(crate::render::is_fullscreen).unwrap_or(false);
+            let lock = wm.theme.lock_after;
+            if lock > 0 && !wm.locked && !fullscreen && wm.last_input.elapsed() >= std::time::Duration::from_secs(lock as u64 * 60) {
+                tracing::info!("idle for {lock} min: locking");
+                crate::actions::spawn(&["advina".into(), "lock".into()], &wm.socket_name);
+            }
             if minutes > 0 && !fullscreen && wm.last_input.elapsed() >= std::time::Duration::from_secs(minutes as u64 * 60) {
                 tracing::info!("idle for {minutes} min: going to sleep");
                 // Count from now, so waking up does not send it back to sleep.

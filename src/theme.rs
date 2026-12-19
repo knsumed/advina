@@ -52,6 +52,16 @@ pub struct Config {
     pub widgets: bool,
     /// Town for the weather widget; empty: found from the internet connection.
     pub weather_place: String,
+    /// Show pop-ups from apps.
+    pub notifications: bool,
+    /// Show new notifications on the lock screen.
+    pub lock_notifications: bool,
+    /// Minutes without input before the screen locks (0: never).
+    pub lock_after: u32,
+    /// The weather may find the town from the internet connection.
+    pub location: bool,
+    /// Apps may use the camera and microphone.
+    pub camera_mic: bool,
 }
 
 impl Default for Config {
@@ -80,6 +90,11 @@ impl Default for Config {
             do_not_disturb: false,
             widgets: true,
             weather_place: String::new(),
+            notifications: true,
+            lock_notifications: true,
+            lock_after: 5,
+            location: true,
+            camera_mic: true,
         }
     }
 }
