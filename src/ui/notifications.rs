@@ -1,5 +1,5 @@
 //! Notification popups: the session's notification service. Each new
-//! notification shows as a card in the corner under the bar, with the app's
+//! notification shows as a card in the top-left corner under the bar, with the app's
 //! icon, a close button and the app's action buttons; it goes away by itself
 //! (not while the pointer is on it). "Do not disturb" keeps them in the list
 //! of the quick panel without showing them.
@@ -256,7 +256,7 @@ fn card<'a>(s: &'a Popups, x: &'a Shown) -> Element<'a, Msg> {
 
 fn view(s: &Popups) -> Element<'_, Msg> {
     let cards = column(s.shown.iter().take(MAX_SHOWN).map(|x| card(s, x))).spacing(GAP as f32);
-    container(cards).padding(iced::Padding { top: 4.0, right: 14.0, bottom: 16.0, left: 16.0 }).into()
+    container(cards).padding(iced::Padding { top: 4.0, right: 16.0, bottom: 16.0, left: 14.0 }).into()
 }
 
 fn service() -> impl iced::futures::Stream<Item = Msg> {
@@ -288,9 +288,11 @@ fn subscription(s: &Popups) -> Subscription<Msg> {
 pub fn run() -> Result<(), iced_layershell::Error> {
     let cfg = Config::load();
     let p = Palette::from_config(&cfg);
-    // Just under the bar (popup_settings moves it to the bottom with the bar).
+    // Top-left, just under the bar (popup_settings moves it to the bottom with the bar).
     let below_bar = if cfg.bar_vertical() { 8 } else { cfg.bar_thickness() as i32 + 4 };
-    let settings = super::popup_settings(Anchor::Top | Anchor::Right, (1, 1), (below_bar, 0, 0, 0), KeyboardInteractivity::None);
+    // Beside a bar on the left side.
+    let left = if cfg.bar_position == "left" { cfg.bar_thickness() as i32 + 4 } else { 0 };
+    let settings = super::popup_settings(Anchor::Top | Anchor::Left, (1, 1), (below_bar, 0, 0, left), KeyboardInteractivity::None);
     iced_layershell::application(
         move || Popups { p, cfg: cfg.clone(), shown: vec![], conn: None, hover: None, last_tick: Instant::now(), height: 1 },
         || "advina-notifications".to_string(),

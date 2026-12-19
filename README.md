@@ -194,7 +194,7 @@ session verrouillée (écran vide) ; depuis une console (Ctrl+Alt+F2),
 `advina notifications` (lancé avec la session) est le service de
 notifications du bureau (`org.freedesktop.Notifications` sur D-Bus) : ce que
 `notify-send`, le navigateur ou les messageries envoient s'affiche en bulle
-sous la barre, avec l'icône de l'appli, une croix et les boutons de l'appli
+en haut à gauche, sous la barre, avec l'icône de l'appli, une croix et les boutons de l'appli
 (Répondre…). Un clic sur la bulle ouvre l'appli ; la bulle part toute seule
 après quelques secondes (pas tant que la souris est dessus), sauf les
 alertes critiques, entourées de la couleur d'accent. Les 50 dernières sont
