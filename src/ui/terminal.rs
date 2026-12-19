@@ -1,4 +1,4 @@
-//! advina Terminal: tabs, frosted glass, colours from the desktop theme.
+//! Advine, the advina terminal: tabs, frosted glass, colours from the desktop theme.
 //!
 //! The window is see-through: the compositor puts a blurred copy of the
 //! wallpaper behind it (app id "advina-terminal"), and the tab strip and the
@@ -214,7 +214,7 @@ impl App {
         self.next_id += 1;
         match iced_term::Terminal::new(id, self.settings(&launch)) {
             Ok(term) => {
-                self.tabs.push(Tab { term, title: "Terminal".into() });
+                self.tabs.push(Tab { term, title: "Advine".into() });
                 self.current = self.tabs.len() - 1;
                 self.focus()
             }
@@ -341,7 +341,7 @@ impl App {
     }
 
     fn title(&self) -> String {
-        self.tabs.get(self.current).map(|t| t.title.clone()).unwrap_or_else(|| "Terminal".into())
+        self.tabs.get(self.current).map(|t| t.title.clone()).unwrap_or_else(|| "Advine".into())
     }
 
     fn view(&self) -> Element<'_, Msg> {

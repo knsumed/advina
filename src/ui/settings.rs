@@ -1261,7 +1261,7 @@ fn desktop(s: &Settings) -> Element<'_, Msg> {
     let mut placing: Vec<Element<Msg>> = vec![
         container(widget_board(s)).center_x(Length::Fill).into(),
         row![
-            text("Grab a widget and drop it where you want it, one by one.").size(12).color(p.muted).width(Length::Fill),
+            text("Grab a widget and drop it where you want it, one by one. On the desktop, drag it the same way, or right-click it to remove it.").size(12).color(p.muted).width(Length::Fill),
             small_button(p, "Usual places", false, Some(Msg::WReset)),
         ]
         .align_y(Alignment::Center)

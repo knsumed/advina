@@ -225,10 +225,10 @@ le change.
 | Alt+← / Alt+→ | Précédent / suivant |
 | Flèches, Début, Fin | Se déplacer |
 
-## Terminal
+## Terminal (Advine)
 
-`advina terminal` (Super+Return, Ctrl+Alt+T, ou « Terminal » dans la
-recherche) : le terminal d'advina, en verre dépoli : derrière la fenêtre, le
+`advina terminal` (Super+Return, Ctrl+Alt+T, ou « Advine » / « Terminal »
+dans la recherche) : Advine, le terminal d'advina, en verre dépoli : derrière la fenêtre, le
 fond d'écran flouté ; dessus, la couleur de fond du thème en transparence. Les
 16 couleurs sont des pastels qui tirent vers la couleur d'accent, et tout
 suit les Réglages en direct (accent, fond). Onglets arrondis avec un + ;
@@ -248,6 +248,11 @@ ailleurs. C'est le terminal par défaut du bureau ; pour en garder un autre,
 mettez `TERMINAL=foot` (par exemple) dans `~/.config/advina/environment`.
 
 ## Widgets
+
+Sur le bureau : attrapez un widget et posez-le où vous voulez ; clic droit
+dessus pour le retirer (« Remove ») ou le remettre à sa place habituelle
+(« Usual place »). Dans Réglages → Desktop, chaque widget a aussi son
+interrupteur, et les changements s'appliquent tout de suite.
 
 `advina widgets` (lancé par le compositeur au démarrage) pose sur le bureau
 les widgets de la maquette, au-dessus du fond d'écran et sous les fenêtres :

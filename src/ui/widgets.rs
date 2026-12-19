@@ -15,7 +15,7 @@ use iced_layershell::reexport::{Anchor, KeyboardInteractivity, Layer, NewLayerSh
 use iced_layershell::settings::{LayerShellSettings, Settings, StartMode};
 use iced_layershell::to_layer_message;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -113,12 +113,7 @@ pub fn corner(cfg: &Config, kind: Kind, (w, h): (i32, i32)) -> (i32, i32) {
 
 /// What decides where the widgets go: the daemon starts again when it changes.
 fn layout_key(cfg: &Config) -> String {
-    let mut k = format!("{}/{}", cfg.bar_position, cfg.bar_size);
-    for kind in KINDS {
-        k.push('/');
-        k.push_str(kind.value(cfg));
-    }
-    k
+    format!("{}/{}", cfg.bar_position, cfg.bar_size)
 }
 
 const USAGE: (u32, u32) = (3 * 104 + 2 * 12, 104);
@@ -175,6 +170,10 @@ struct Widgets {
     inside: HashMap<Kind, Point>,
     /// A widget being dragged across the desktop.
     drag: Option<Drag>,
+    /// The widget whose right-click menu is open.
+    menu: Option<Id>,
+    /// When the settings file last changed (to follow Settings at once).
+    modified: Option<SystemTime>,
 }
 
 /// While dragging, the widget's surface covers the whole screen (so it keeps
@@ -183,13 +182,16 @@ struct Widgets {
 struct Drag {
     kind: Kind,
     id: Id,
-    /// The pointer inside the card.
-    grab: iced::Vector,
     /// The card's top-left corner on the screen.
     at: (f32, f32),
-    /// The surface has become full-screen: positions are screen positions.
+    /// The surface has become full-screen.
     full: bool,
     moved: bool,
+    /// The first pointer position seen once full-screen, and where the card
+    /// was then. The card follows the pointer's movement from there: while
+    /// the button is held, the compositor may still give positions relative
+    /// to where the widget was when pressed, so they are not screen positions.
+    base: Option<(Point, (f32, f32))>,
 }
 
 #[to_layer_message(multi)]
@@ -208,6 +210,13 @@ enum Msg {
     DragResized(Id),
     DragMove(Id, Point),
     Drop,
+    /// Right-click menu: open, close, remove the widget, put it back in its usual place.
+    Menu(Id),
+    MenuClose,
+    Remove(Kind),
+    UsualPlace(Kind),
+    /// Look whether Settings changed the widgets.
+    Watch,
 }
 
 /// Where a widget goes: where it was put by hand, or its usual place.
@@ -272,6 +281,8 @@ impl Widgets {
             ticks: 0,
             inside: HashMap::new(),
             drag: None,
+            menu: None,
+            modified: Config::modified(),
         };
         s.read_third();
         let mut tasks = Vec::new();
@@ -282,7 +293,7 @@ impl Widgets {
                 size: Some(size(kind)),
                 layer: Layer::Bottom,
                 anchor,
-                exclusive_zone: Some(0),
+                exclusive_zone: Some(-1),
                 margin: Some(margin),
                 keyboard_interactivity: KeyboardInteractivity::None,
                 output_option: OutputOption::Active,
@@ -295,6 +306,43 @@ impl Widgets {
         tasks.push(s.refresh_weather());
         tasks.push(s.refresh_lyrics());
         (s, Task::batch(tasks))
+    }
+
+    /// Follow the settings file: move, remove or add widgets at once.
+    fn apply_config(&mut self) -> Task<Msg> {
+        let cfg = Config::load();
+        if !cfg.widgets || KINDS.iter().all(|k| !k.shown(&cfg)) {
+            std::process::exit(0);
+        }
+        let added = KINDS.iter().any(|k| k.shown(&cfg) && !self.ids.values().any(|v| v == k));
+        // A moved bar or a widget turned on: start again in the right places.
+        if added || layout_key(&cfg) != layout_key(&self.cfg) {
+            sys::release_instance("widgets");
+            sys::spawn(&sys::self_exe(), &["widgets"]);
+            std::process::exit(0);
+        }
+        self.p = Palette::from_config(&cfg);
+        self.cfg = cfg;
+        let scr = screen();
+        let mut tasks = Vec::new();
+        let ids: Vec<(Id, Kind)> = self.ids.iter().map(|(i, k)| (*i, *k)).collect();
+        for (id, kind) in ids {
+            if self.drag.is_some_and(|d| d.id == id) {
+                continue;
+            }
+            if !kind.shown(&self.cfg) {
+                self.ids.remove(&id);
+                if self.menu == Some(id) {
+                    self.menu = None;
+                }
+                tasks.push(Task::done(Msg::RemoveWindow(id)));
+                continue;
+            }
+            let (anchor, margin) = place(&self.cfg, kind, scr);
+            tasks.push(Task::done(Msg::AnchorSizeChange { id, anchor, size: size(kind) }));
+            tasks.push(Task::done(Msg::MarginChange { id, margin }));
+        }
+        Task::batch(tasks)
     }
 
     fn read_third(&mut self) {
@@ -361,20 +409,6 @@ impl Widgets {
                 }
                 self.track = sys::track();
                 self.track_at = Instant::now();
-                {
-                    let cfg = Config::load();
-                    if !cfg.widgets || KINDS.iter().all(|k| !k.shown(&cfg)) {
-                        std::process::exit(0);
-                    }
-                    // A moved bar or widget: start again in the right places.
-                    if layout_key(&cfg) != layout_key(&self.cfg) {
-                        sys::release_instance("widgets");
-                        sys::spawn(&sys::self_exe(), &["widgets"]);
-                        std::process::exit(0);
-                    }
-                    self.p = Palette::from_config(&cfg);
-                    self.cfg = cfg;
-                }
                 return Task::batch([self.refresh_weather(), self.refresh_lyrics()]);
             }
             Msg::Inside(kind, pt) => {
@@ -382,15 +416,40 @@ impl Widgets {
                     self.inside.insert(kind, pt);
                 }
             }
+            Msg::Watch => {
+                let now = Config::modified();
+                if now != self.modified {
+                    self.modified = now;
+                    return self.apply_config();
+                }
+            }
+            Msg::Menu(id) => {
+                if self.drag.is_none() {
+                    self.menu = Some(id);
+                }
+            }
+            Msg::MenuClose => self.menu = None,
+            Msg::Remove(kind) => {
+                self.menu = None;
+                Config::set(kind.key(), "off");
+                self.modified = Config::modified();
+                return self.apply_config();
+            }
+            Msg::UsualPlace(kind) => {
+                self.menu = None;
+                Config::set(kind.key(), "");
+                self.modified = Config::modified();
+                return self.apply_config();
+            }
             Msg::Grab(id) => {
+                self.menu = None;
                 let Some(&kind) = self.ids.get(&id) else { return Task::none() };
                 let Some(scr) = screen() else { return Task::none() };
                 if self.drag.is_some() {
                     return Task::none();
                 }
                 let (x, y) = corner(&self.cfg, kind, scr);
-                let grab = self.inside.get(&kind).map(|p| iced::Vector::new(p.x, p.y)).unwrap_or(iced::Vector::new(20.0, 20.0));
-                self.drag = Some(Drag { kind, id, grab, at: (x as f32, y as f32), full: false, moved: false });
+                self.drag = Some(Drag { kind, id, at: (x as f32, y as f32), full: false, moved: false, base: None });
                 // Cover the whole screen, above the windows, while dragging.
                 return Task::batch([
                     Task::done(Msg::LayerChange { id, layer: Layer::Top }),
@@ -408,8 +467,9 @@ impl Widgets {
                 let scr = screen();
                 if let (Some(d), Some(scr)) = (self.drag.as_mut().filter(|d| d.id == id && d.full), scr) {
                     let (x0, y0, rx, ry) = room(&self.cfg, d.kind, scr);
-                    let x = (pt.x - d.grab.x).clamp(x0 as f32, (x0 + rx) as f32);
-                    let y = (pt.y - d.grab.y).clamp(y0 as f32, (y0 + ry) as f32);
+                    let (p0, at0) = *d.base.get_or_insert((pt, d.at));
+                    let x = (at0.0 + pt.x - p0.x).clamp(x0 as f32, (x0 + rx) as f32);
+                    let y = (at0.1 + pt.y - p0.y).clamp(y0 as f32, (y0 + ry) as f32);
                     d.moved |= (x - d.at.0).abs() + (y - d.at.1).abs() > 0.5;
                     d.at = (x, y);
                 }
@@ -424,6 +484,7 @@ impl Widgets {
                         Config::set(d.kind.key(), format!("{fx:.3},{fy:.3}"));
                         // Already in place: no need to start again.
                         self.cfg = Config::load();
+                        self.modified = Config::modified();
                     }
                 }
                 let (anchor, margin) = place(&self.cfg, d.kind, screen());
@@ -431,7 +492,7 @@ impl Widgets {
                 return Task::batch([
                     Task::done(Msg::AnchorSizeChange { id, anchor, size: size(d.kind) }),
                     Task::done(Msg::MarginChange { id, margin }),
-                    Task::done(Msg::ExclusiveZoneChange { id, zone_size: 0 }),
+                    Task::done(Msg::ExclusiveZoneChange { id, zone_size: -1 }),
                     Task::done(Msg::LayerChange { id, layer: Layer::Bottom }),
                 ]);
             }
@@ -773,6 +834,45 @@ fn lyrics(s: &Widgets) -> Element<'_, Msg> {
     card(p, column![head, container(body).padding([4, 4]).height(Length::Fill), wave].spacing(10), [18.0; 4])
 }
 
+/// The right-click menu over a widget: back to its usual place, or remove it.
+fn menu<'a>(p: Palette, kind: Kind) -> Element<'a, Msg> {
+    let pill = |label: &'a str, msg: Msg, strong: bool| {
+        button(text(label).size(13))
+            .padding([7, 14])
+            .on_press(msg)
+            .style(move |_, st| {
+                let hot = matches!(st, button::Status::Hovered | button::Status::Pressed);
+                let bg = match (strong, hot) {
+                    (true, false) => p.accent,
+                    (true, true) => Color { a: 0.85, ..p.accent },
+                    (false, false) => p.s2,
+                    (false, true) => p.s3,
+                };
+                button::Style {
+                    background: Some(Background::Color(bg)),
+                    text_color: if strong { p.s0 } else { p.text },
+                    border: Border { radius: 16.0.into(), ..Border::default() },
+                    ..button::Style::default()
+                }
+            })
+    };
+    let mut items = row![].spacing(8).align_y(Alignment::Center);
+    if kind.spot(&Config::load()).is_some() {
+        items = items.push(pill("Usual place", Msg::UsualPlace(kind), false));
+    }
+    items = items.push(pill("Remove", Msg::Remove(kind), true));
+    let veil = container(items)
+        .center_x(Length::Fill)
+        .center_y(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(Color { a: 0.55, ..p.s0 })),
+            border: Border { radius: 40.0.into(), ..Border::default() },
+            ..container::Style::default()
+        });
+    // Leaving the widget or clicking beside the buttons closes the menu.
+    iced::widget::mouse_area(veil).on_press(Msg::MenuClose).on_right_press(Msg::MenuClose).on_exit(Msg::MenuClose).into()
+}
+
 fn view(s: &Widgets, id: Id) -> Element<'_, Msg> {
     let Some(&kind) = s.ids.get(&id) else { return Space::new().into() };
     let body = match kind {
@@ -794,21 +894,32 @@ fn view(s: &Widgets, id: Id) -> Element<'_, Msg> {
                 .into()
         }
         Some(_) => body,
+        None if s.menu == Some(id) => stack![body, menu(s.p, kind)].into(),
         None => iced::widget::mouse_area(body)
             .on_move(move |p| Msg::Inside(kind, p))
             .on_press(Msg::Grab(id))
+            .on_right_press(Msg::Menu(id))
             .interaction(mouse::Interaction::Grab)
             .into(),
     }
 }
 
 fn subscription(s: &Widgets) -> Subscription<Msg> {
-    let mut subs = vec![iced::time::every(Duration::from_secs(1)).map(|_| Msg::Tick)];
+    let mut subs = vec![
+        iced::time::every(Duration::from_secs(1)).map(|_| Msg::Tick),
+        iced::time::every(Duration::from_millis(250)).map(|_| Msg::Watch),
+        // Always listening: a drag starts by turning the surface full-screen,
+        // and the resize or the release may come before a drag-only listener
+        // would be in place (the widget then stayed stuck).
+        iced::event::listen_with(|event, _status, id| match event {
+            iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => Some(Msg::Drop),
+            iced::Event::Window(iced::window::Event::Resized(size)) if size.width > 600.0 => Some(Msg::DragResized(id)),
+            _ => None,
+        }),
+    ];
     if s.drag.is_some() {
         subs.push(iced::event::listen_with(|event, _status, id| match event {
             iced::Event::Mouse(mouse::Event::CursorMoved { position }) => Some(Msg::DragMove(id, position)),
-            iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => Some(Msg::Drop),
-            iced::Event::Window(iced::window::Event::Resized(size)) if size.width > 600.0 => Some(Msg::DragResized(id)),
             _ => None,
         }));
     }
