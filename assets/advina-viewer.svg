@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 736 736" width="128" height="128">
+  <!-- The Image Viewer: hills and a sun on a rounded screen, like the Terminal. -->
+  <rect width="736" height="736" rx="168" fill="#8A6A55"/>
+  <rect x="34" y="34" width="668" height="668" rx="140" fill="#24252F"/>
+  <circle cx="490" cy="250" r="70" fill="#E9B896"/>
+  <path d="M120 560L300 340L420 480L490 400L616 560Z" fill="#C08C70"/>
+  <path d="M120 560L300 340L380 436L260 560Z" fill="#E9B896"/>
+</svg>

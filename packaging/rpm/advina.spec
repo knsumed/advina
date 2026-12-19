@@ -90,6 +90,8 @@ mkdir -p %{buildroot}%{_datadir}/fonts/advina
 %{_datadir}/applications/advina-sys-monitor.desktop
 %{_datadir}/icons/hicolor/scalable/apps/advina-editor.svg
 %{_datadir}/applications/advina-editor.desktop
+%{_datadir}/icons/hicolor/scalable/apps/advina-viewer.svg
+%{_datadir}/applications/advina-viewer.desktop
 %{_datadir}/applications/advina-settings.desktop
 %{_datadir}/applications/advina-store.desktop
 %{_datadir}/applications/advina-files.desktop

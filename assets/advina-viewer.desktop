@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Image Viewer
+Comment=Look at pictures and photos
+Exec=advina viewer %f
+Icon=advina-viewer
+Categories=Graphics;Viewer;
+Keywords=image;picture;photo;viewer;gallery;png;jpg;gwenview;eog;
+MimeType=image/png;image/jpeg;image/gif;image/webp;image/bmp;image/x-bmp;image/vnd.microsoft.icon;image/x-icon;image/tiff;image/x-tga;image/x-portable-anymap;image/x-portable-bitmap;image/x-portable-graymap;image/x-portable-pixmap;image/qoi;
+StartupWMClass=advina-viewer

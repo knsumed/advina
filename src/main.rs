@@ -15,6 +15,7 @@
 //!   advina widgets  desktop widgets (started by the compositor)
 //!   advina welcome  first-start setup (--first-run: only until finished once)
 //!   advina settings-file open config.toml in an editor
+//!   advina viewer [FILE|FOLDER]  the Image Viewer
 //!   advina fetch    fastfetch in the theme colours
 
 mod apps;
@@ -151,6 +152,15 @@ fn main() {
             let r = if arg.as_deref() == Some("--pick-image") { ui::files::run_pick() } else { ui::files::run(arg) };
             if let Err(e) = r {
                 eprintln!("advina files: {e}");
+                std::process::exit(1);
+            }
+            Ok(())
+        }
+        "viewer" => {
+            // Several viewer windows may be open at once.
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            if let Err(e) = ui::viewer::run(args) {
+                eprintln!("advina viewer: {e}");
                 std::process::exit(1);
             }
             Ok(())

@@ -158,6 +158,13 @@ main() {
         done
         touch "$CONFIG_DIR/advina/editor-default"
     fi
+    # Pictures open in the Image Viewer, set once the same way.
+    if [ ! -e "$CONFIG_DIR/advina/viewer-default" ] && command -v xdg-mime >/dev/null; then
+        for m in image/png image/jpeg image/gif image/webp image/bmp image/tiff image/x-icon image/vnd.microsoft.icon image/x-tga image/qoi; do
+            xdg-mime default advina-viewer.desktop "$m" 2>/dev/null || true
+        done
+        touch "$CONFIG_DIR/advina/viewer-default"
+    fi
 
     # Where it was built from and installed to, for advina-update.
     printf 'SRC_DIR=%s\nPREFIX=%s\n' "$SRC_DIR" "$PREFIX" >"$CONFIG_DIR/advina/install"

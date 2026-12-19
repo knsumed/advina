@@ -34,6 +34,7 @@ dependencies = [
  "iced_layershell",
  "iced_sessionlock",
  "iced_term",
+ "image",
  "libc",
  "libloading 0.9.1",
  "serde",
