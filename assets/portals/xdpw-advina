@@ -4,3 +4,8 @@
 [screencast]
 chooser_type=none
 max_fps=30
+# Laptops with two graphics cards (Intel/AMD + NVIDIA): the app reading the
+# stream (Discord, a browser) often runs on the other card and cannot read
+# the card's own tiled buffers, so viewers saw black. Plain linear ones work
+# on both.
+force_mod_linear=1
