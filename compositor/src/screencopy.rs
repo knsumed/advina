@@ -34,7 +34,7 @@ use smithay::{
 use crate::{state::Wm, CalloopData};
 
 /// A still screen is sent again after this long.
-const KEEPALIVE: Duration = Duration::from_millis(250);
+pub(crate) const KEEPALIVE: Duration = Duration::from_millis(250);
 
 /// What a frame object will capture (None: it already failed).
 pub struct FrameData(Mutex<Option<Target>>);
@@ -61,7 +61,8 @@ pub fn init(dh: &DisplayHandle, handle: &LoopHandle<'static, CalloopData>) {
     dh.create_global::<Wm, ZwlrScreencopyManagerV1, _>(3, ());
     // Waiting for damage on a still screen: send a frame anyway now and then.
     let _ = handle.insert_source(Timer::from_duration(KEEPALIVE), |_, _, data| {
-        if data.state.screencopy.iter().any(|p| p.since.elapsed() >= KEEPALIVE) {
+        let st = &data.state;
+        if st.screencopy.iter().any(|p| p.since.elapsed() >= KEEPALIVE) || st.capture_frames.iter().any(|p| p.waited(KEEPALIVE)) {
             data.state.redraw();
         }
         TimeoutAction::ToDuration(KEEPALIVE / 2)
@@ -224,33 +225,39 @@ where
             continue;
         };
         let rgba = crate::screenshot::crop(data, w, h, p.target.region, flipped);
-        let written = smithay::wayland::shm::with_buffer_contents_mut(&p.buffer, |ptr, len, b| {
-            let (bw, bh, stride, off) = (b.width as usize, b.height as usize, b.stride as usize, b.offset as usize);
-            if off + stride * bh > len || rgba.len() < bw * bh * 4 {
-                return false;
-            }
-            // SAFETY: the range was checked against the pool's size above.
-            let out = unsafe { std::slice::from_raw_parts_mut(ptr.add(off), stride * bh) };
-            for y in 0..bh {
-                let src = &rgba[y * bw * 4..(y + 1) * bw * 4];
-                let dst = &mut out[y * stride..y * stride + bw * 4];
-                // RGBA bytes to XRGB8888 (B, G, R, X in memory).
-                for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
-                    d[0] = s[2];
-                    d[1] = s[1];
-                    d[2] = s[0];
-                    d[3] = 255;
-                }
-            }
-            true
-        })
-        .unwrap_or(false);
+        let written = fill_shm(&p.buffer, &rgba, p.target.region.size.w as usize, p.target.region.size.h as usize);
         if !written {
             p.frame.failed();
             continue;
         }
         send_ready(&p, now);
     }
+}
+
+/// Copy upright RGBA rows of `w`x`h` into a shared-memory XRGB8888 buffer
+/// of that size; false if the buffer does not fit.
+pub(crate) fn fill_shm(buffer: &WlBuffer, rgba: &[u8], w: usize, h: usize) -> bool {
+    smithay::wayland::shm::with_buffer_contents_mut(buffer, |ptr, len, b| {
+        let (bw, bh, stride, off) = (b.width as usize, b.height as usize, b.stride as usize, b.offset as usize);
+        if bw != w || bh != h || stride < bw * 4 || off + stride * bh > len || rgba.len() < bw * bh * 4 {
+            return false;
+        }
+        // SAFETY: the range was checked against the pool's size above.
+        let out = unsafe { std::slice::from_raw_parts_mut(ptr.add(off), stride * bh) };
+        for y in 0..bh {
+            let src = &rgba[y * bw * 4..(y + 1) * bw * 4];
+            let dst = &mut out[y * stride..y * stride + bw * 4];
+            // RGBA bytes to XRGB8888 (B, G, R, X in memory).
+            for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+                d[0] = s[2];
+                d[1] = s[1];
+                d[2] = s[0];
+                d[3] = 255;
+            }
+        }
+        true
+    })
+    .unwrap_or(false)
 }
 
 fn send_ready(p: &Pending, now: Duration) {
@@ -263,6 +270,6 @@ fn send_ready(p: &Pending, now: Duration) {
 }
 
 /// CLOCK_MONOTONIC, as screencopy timestamps are.
-fn monotonic() -> Duration {
+pub(crate) fn monotonic() -> Duration {
     smithay::utils::Clock::<smithay::utils::Monotonic>::new().now().into()
 }

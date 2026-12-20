@@ -18,6 +18,7 @@
 //!   advina viewer [FILE|FOLDER]  the Image Viewer
 //!   advina emoji             the emoji picker (Super+.)
 //!   advina tray-menu ITEM MENU X Y  right-click menu of a tray icon
+//!   advina share-picker         "share what?" for screen sharing (choices on stdin)
 //!   advina update   update the system in a terminal
 //!   advina fetch    fastfetch in the theme colours
 
@@ -132,6 +133,7 @@ fn main() {
             let args: Vec<String> = std::env::args().skip(1).collect();
             ui::connect::run(&args)
         }
+        "share-picker" => ui::sharepicker::run(),
         "tray-menu" => {
             let args: Vec<String> = std::env::args().skip(2).collect();
             ui::traymenu::run(&args)

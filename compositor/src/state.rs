@@ -131,6 +131,11 @@ pub struct Wm {
     pub show_desktop: Vec<Window>,
     /// Screen sharing frames waiting for the next draw.
     pub screencopy: Vec<crate::screencopy::Pending>,
+    /// The window list apps can see (for sharing one window), and its entries.
+    pub foreign_toplevels: smithay::wayland::foreign_toplevel_list::ForeignToplevelListState,
+    pub toplevel_handles: Vec<(Window, smithay::wayland::foreign_toplevel_list::ForeignToplevelHandle)>,
+    /// Screen/window sharing frames (ext-image-copy-capture) waiting for the next draw.
+    pub capture_frames: Vec<crate::imagecopy::Pending>,
 }
 
 impl Wm {
@@ -145,6 +150,7 @@ impl Wm {
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         crate::screencopy::init(&dh, &event_loop.handle());
+        let foreign_toplevels = crate::imagecopy::init(&dh);
         let mut seat_state = SeatState::new();
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
@@ -223,6 +229,9 @@ impl Wm {
             shot: crate::screenshot::Shots { tx: crate::screenshot::init(&event_loop.handle()), ..Default::default() },
             show_desktop: Vec::new(),
             screencopy: Vec::new(),
+            foreign_toplevels,
+            toplevel_handles: Vec::new(),
+            capture_frames: Vec::new(),
         }
     }
 

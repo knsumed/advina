@@ -669,6 +669,7 @@ fn render_screen(data: &mut CalloopData, node: DrmNode, crtc: crtc::Handle) {
     drop(elements);
     crate::screenshot::capture_if_requested(&mut renderer, wm, &output);
     crate::screencopy::serve(&mut renderer, wm, &output, changed);
+    crate::imagecopy::serve(&mut renderer, wm, &output, changed);
     send_frames(wm, &output);
 }
 

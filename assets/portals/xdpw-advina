@@ -1,8 +1,8 @@
 # xdg-desktop-portal-wlr settings for advina sessions.
-# Share the screen at once, without asking for a picker program: with
-# several screens the first one is shared.
+# Ask what to share (a whole screen or one window) with advina's picker.
 [screencast]
-chooser_type=none
+chooser_type=dmenu
+chooser_cmd=advina share-picker
 max_fps=30
 # Laptops with two graphics cards (Intel/AMD + NVIDIA): the app reading the
 # stream (Discord, a browser) often runs on the other card and cannot read
