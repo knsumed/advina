@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use smithay::{
-    backend::allocator::{dmabuf::Dmabuf, Buffer, Fourcc},
+    backend::allocator::{dmabuf::Dmabuf, Buffer},
     backend::renderer::{gles::GlesTexture, Bind, ExportMem, ImportAll, ImportMem, Offscreen, Renderer, Texture},
     output::Output,
     reexports::{
@@ -115,10 +115,14 @@ impl Dispatch<ZwlrScreencopyManagerV1, ()> for Wm {
                 let (w, h) = (t.region.size.w as u32, t.region.size.h as u32);
                 frame.buffer(wl_shm::Format::Xrgb8888, w, h, w * 4);
                 if frame.version() >= 3 {
-                    // GPU buffers for whole screens (what the screen sharing
-                    // portal asks for; it will not share without the offer).
+                    // The screen sharing portal will not share without this
+                    // offer, but GPU buffers freeze on hybrid laptops (the
+                    // viewer keeps its first import). A made-up format code
+                    // (the portal rejects 0) matches none of our dmabuf
+                    // formats, so it falls back to shared memory, filled
+                    // on the CPU every frame.
                     if t.region.loc == (0, 0).into() && screen_size(state, &t.output).map(|s| t.output.current_transform().transform_size(s)) == Some(t.region.size) {
-                        frame.linux_dmabuf(Fourcc::Xrgb8888 as u32, w, h);
+                        frame.linux_dmabuf(u32::from_le_bytes(*b"ADV0"), w, h);
                     }
                     frame.buffer_done();
                 }
