@@ -35,6 +35,30 @@ fn flatten(list: &[Entry], depth: u16, out: &mut Vec<Row>) {
     }
 }
 
+/// Section titles of the network applet's wired part (nm-applet), in the
+/// languages advina is used in. That part is left out of its menu.
+const WIRED: [&str; 7] = ["Ethernet Network", "Ethernet Networks", "Wired Network", "Wired Networks", "Réseau filaire", "Réseaux filaires", "Réseau Ethernet"];
+
+/// Drop each wired section: its title and the entries up to the next separator.
+fn without_wired(rows: Vec<Row>) -> Vec<Row> {
+    let mut out = Vec::with_capacity(rows.len());
+    let mut skipping = false;
+    for r in rows {
+        if r.depth == 0 && WIRED.contains(&r.e.label.trim()) {
+            skipping = true;
+            continue;
+        }
+        if skipping {
+            if r.e.separator && r.depth == 0 {
+                skipping = false;
+            }
+            continue;
+        }
+        out.push(r);
+    }
+    out
+}
+
 struct Menu {
     p: Palette,
     at: (f32, f32),
@@ -138,6 +162,7 @@ pub fn run(args: &[String]) -> Result<(), iced_layershell::Error> {
     if let Some(c) = &conn {
         flatten(&block_on(tray::menu(c, &bus, &path)), 0, &mut rows);
     }
+    let mut rows = without_wired(rows);
     // Drop separators at the ends and doubled ones.
     rows.dedup_by(|a, b| a.e.separator && b.e.separator);
     while rows.first().is_some_and(|r| r.e.separator) {
@@ -158,4 +183,27 @@ pub fn run(args: &[String]) -> Result<(), iced_layershell::Error> {
     .subscription(|_| iced::keyboard::listen().map(Msg::Key))
     .settings(settings)
     .run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(label: &str, sep: bool) -> Row {
+        Row { e: Entry { id: 0, label: label.into(), enabled: true, separator: sep, check: None, children: vec![] }, depth: 0 }
+    }
+
+    #[test]
+    fn wired_section_dropped() {
+        let rows = vec![
+            row("Ethernet Network", false),
+            row("Wired connection 1", false),
+            row("Disconnect", false),
+            row("", true),
+            row("Wi-Fi Networks", false),
+            row("Livebox-5DD6", false),
+        ];
+        let labels: Vec<String> = without_wired(rows).into_iter().map(|r| r.e.label).collect();
+        assert_eq!(labels, vec!["Wi-Fi Networks", "Livebox-5DD6"]);
+    }
 }
