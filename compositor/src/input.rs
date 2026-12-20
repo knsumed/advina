@@ -155,7 +155,10 @@ impl Wm {
                 wm.super_alone = false;
                 // Look at both the shifted and unshifted symbol of the key.
                 let found = shortcut(mods, sym).or_else(|| handle.raw_syms().iter().find_map(|s| shortcut(mods, *s)));
-                if let Some(action) = found {
+                // Ctrl+Shift+S is a game control too (crouch, sprint, back):
+                // a full-screen window keeps it. Print and Super+Shift+S still work.
+                let game_keys = !mods.logo && wm.top_layer_hidden();
+                if let Some(action) = found.filter(|a| !(game_keys && matches!(a, Action::Screenshot(crate::screenshot::Kind::Area)) && !is_print(raw))) {
                     return FilterResult::Intercept(action);
                 }
             } else if is_super && wm.super_alone {
@@ -567,6 +570,10 @@ impl Wm {
             }
         }
     }
+}
+
+fn is_print(raw: u32) -> bool {
+    raw == keysyms::KEY_Print || raw == keysyms::KEY_Sys_Req
 }
 
 fn digit_key(raw: u32) -> Option<usize> {
